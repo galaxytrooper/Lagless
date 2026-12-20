@@ -13,8 +13,17 @@ export const THEMES = [
 ];
 
 const KEY = 'lagless-theme';
+let spinTimers = [0, 0];
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(' ');
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = () => document.documentElement.classList.contains('calm');
+const CALM_KEY = 'lagless-calm';
+
+/** In-app "Reduce motion" switch (Windows' own animation setting is ignored on purpose). */
+export function setCalm(on) {
+  document.documentElement.classList.toggle('calm', on);
+  try { localStorage.setItem(CALM_KEY, on ? '1' : '0'); } catch {}
+  if (document.documentElement.dataset.theme === 'starfield') { stars.stop(); stars.start(); }
+}
 
 function setVars(t) {
   const r = document.documentElement;
@@ -35,27 +44,30 @@ export function currentTheme() {
 export function initTheme() {
   let id = 'aurora';
   try { id = localStorage.getItem(KEY) || id; } catch {}
+  try { document.documentElement.classList.toggle('calm', localStorage.getItem(CALM_KEY) === '1'); } catch {}
   setVars(THEMES.find((t) => t.id === id) ?? THEMES[0]);
 }
 
 /** Spins the ring, swapping to the new colours mid-spin. */
 export function applyTheme(id) {
   const t = THEMES.find((x) => x.id === id);
-  if (!t || id === currentTheme()) return;
+  if (!t) return;
   try { localStorage.setItem(KEY, id); } catch {}
   const ring = document.getElementById('ring');
-  if (!ring || reduced()) { setVars(t); return; }
+  // A newer switch cancels the timers of an older one, so its spin isn't cut short.
+  clearTimeout(spinTimers[0]); clearTimeout(spinTimers[1]);
+  if (!ring || reduced()) { ring?.classList.remove('spin'); setVars(t); return; }
   ring.classList.remove('spin');
   void ring.offsetWidth;
   ring.classList.add('spin');
-  setTimeout(() => setVars(t), 430);
-  setTimeout(() => ring.classList.remove('spin'), 1250);
+  spinTimers = [setTimeout(() => setVars(t), 430), setTimeout(() => ring.classList.remove('spin'), 1450)];
 }
 
 export function themeMenuHtml() {
   const cur = currentTheme();
   return THEMES.map((t) => `<button class="theme-opt" role="menuitemradio" aria-checked="${t.id === cur}" data-theme-id="${t.id}">
-      <span class="swatch ${t.stars ? 'swatch-stars' : ''}" style="--sw:conic-gradient(from 210deg, ${t.ring.join(', ')})"></span>${t.name}</button>`).join('');
+      <span class="swatch ${t.stars ? 'swatch-stars' : ''}" style="--sw:conic-gradient(from 210deg, ${t.ring.join(', ')})"></span>${t.name}</button>`).join('') +
+    `<div class="theme-sep" role="separator"></div><button class="theme-opt" role="menuitemcheckbox" data-calm aria-checked="${reduced()}">Reduce motion<span class="chk"></span></button>`;
 }
 
 // ---------------------------------------------------------------- starfield
@@ -72,6 +84,8 @@ const stars = (() => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const n = Math.round((w * h) / 4200);
     list = Array.from({ length: n }, () => ({ x: Math.random() * w, y: Math.random() * h, r: Math.random() * 1.3 + 0.2, z: Math.random() * 0.8 + 0.2, p: Math.random() * Math.PI * 2 }));
+    // With Reduce motion on there is no animation loop, so redraw the still stars once.
+    if (!raf && reduced() && document.documentElement.dataset.theme === 'starfield') { frame(performance.now()); cancelAnimationFrame(raf); raf = 0; }
   }
   function frame(now) {
     const dt = Math.min(50, now - (last || now)) / 1000;

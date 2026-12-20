@@ -11,7 +11,7 @@
 </p>
 
 <p align="center"><b>Lagless</b> is a free Windows 10/11 app that tunes your PC for gaming.<br>
-Two-click FPS Boost, driver checks, startup cleanup, debloat and 300+ tweaks. Every change can be undone.</p>
+Two-click FPS Boost, driver checks, startup cleanup, debloat and 300+ tweaks and tools. Tweak switches turn back off; app removal and cleaners are one-way.</p>
 
 ---
 
@@ -51,25 +51,26 @@ It downloads the latest `Lagless.exe` from [Releases](https://github.com/galaxyt
 
 | Mode | What you get | What you give up |
 |---|---|---|
-| 🟢 **Essential** (recommended) | Game priority and scheduling, Game Mode, no background recording, raw mouse input, all CPU cores awake, no CPU/PCIe/USB/network power saving, MSI interrupts, exclusive fullscreen, low-latency networking, less background load | A bit more idle power and heat; Windows Update stops pushing GPU drivers |
-| 🔴 **Performance** | Everything in Essential, plus no animations, transparency or visual effects, and Game Bar, Xbox services, notifications, search indexing, SysMain and printing turned off | Features you'll notice. Lagless saves a restore point first |
+| 🔵 **Essential** (recommended) | Game priority and scheduling, Game Mode, no background recording, raw mouse input, all CPU cores awake, no CPU/PCIe/USB/network power saving, MSI interrupts, exclusive fullscreen, low-latency networking, less background load | Small things: more idle power (on battery too); no Windows game clips; Windows Update stops installing drivers and won't auto-restart; Widgets, per-app data usage, peer-to-peer update sharing and the Sticky/Toggle/Filter Keys shortcuts off. The app lists all of it before applying |
+| 🟣 **Performance** | Everything in Essential, plus no animations, transparency or visual effects, and Game Bar, Xbox services, notifications, search indexing, SysMain and printing turned off | Features you'll notice. Lagless saves a restore point first |
 
-Neither mode touches security settings (Spectre/Meltdown mitigations, Memory Integrity, the hypervisor, Windows Update). Those stay as separate switches you turn on yourself.
+Neither mode lowers security: Spectre/Meltdown mitigations, Memory Integrity, the hypervisor and Windows security updates are left alone. Essential changes three Windows Update settings (no driver installs, no automatic restart while you're signed in, no peer-to-peer update sharing). The security-related switches stay separate, for you to turn on yourself.
 
 ### Everything else
 
 - **Drivers:** finds your graphics, chipset (Intel or Ryzen), network and audio drivers, shows their age and links to the official NVIDIA, AMD, Intel or motherboard download page. Old drivers get a red badge in the sidebar.
 - **Startup apps:** turn off what launches at sign-in. It's the same switch as Task Manager's, so nothing gets deleted.
-- **300+ tweaks in 22 categories:** CPU, GPU, power, memory, storage, BCD, keyboard & mouse, USB, BIOS guide, Fullscreen & Game, DirectX, animations, network, network reset, CTT debloat, Microsoft app removal, services, telemetry, Explorer, updates and cleaner.
+- **300+ tweaks, tools and guides in 21 categories:** CPU, GPU, power, memory, storage, BCD, keyboard & mouse, USB, BIOS guide, Fullscreen & Game, DirectX, animations, network, network reset, CTT debloat, Microsoft app removal, services, telemetry, Explorer, updates and cleaner. Plus the Startup Apps and Drivers pages.
 - **Quick tools:** game prep (closes background apps), free standby RAM, quick clean and one-click restore point.
-- **Themes:** Aurora, Ocean, Violet, Sunset, Emerald, Rose and an animated Starfield. The ring wallpaper spins into the new colours when you switch.
+- **Themes:** Aurora, Ocean, Violet, Sunset, Emerald, Rose and an animated Starfield, from the palette button at the bottom left. The ring wallpaper spins into the new colours when you switch.
 
 ## Is it safe?
 
-- **Every change is backed up first.** Registry values, service startup types, boot settings, power settings and network adapter settings are saved before Lagless touches them. Turning a switch off puts back exactly what was there.
+- **Changes are backed up first.** Registry values, service startup types, boot settings, power settings and network adapter properties are saved before Lagless touches them, and turning a switch off puts back exactly what was there, into the same power plan it came from. Some tweaks that use Windows commands or vendor driver keys (a few network, memory, storage, GPU and hibernation ones) restore the Windows default instead.
+- **One-way actions are labelled.** Cleaners and quick tools can't be undone, and removed Microsoft apps come back from the Microsoft Store.
 - **Status comes from Windows itself.** A switch shows "on" because the setting really is on, even if another tool set it.
 - **"What it changes"** on every tweak shows the exact registry keys and commands it runs.
-- **Restore points:** Lagless offers one before your first change, and always before Performance mode.
+- **Restore points:** Lagless offers one before your first change each time you open it, and always before Performance mode. (To allow that, it lets Windows create restore points more than once a day.)
 - **Activity log** of every apply, revert and run.
 
 Backups live in `%LOCALAPPDATA%\Lagless`. Removing the app keeps them.

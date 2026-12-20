@@ -74,7 +74,22 @@ fn token_path() -> std::path::PathBuf {
     state::state_dir().join("github.dat")
 }
 fn cache_path() -> std::path::PathBuf {
-    state::state_dir().join("github.json")
+    state::state_dir().join("github-cache.dat")
+}
+/// The last successful check, DPAPI-protected so a hand-edited file isn't trusted.
+fn load_cache() -> Option<serde_json::Value> {
+    let raw = std::fs::read(cache_path()).ok()?;
+    let v = json(&String::from_utf8(dpapi::unprotect(&raw)?).ok()?);
+    if v.is_object() { Some(v) } else { None }
+}
+fn save_cache(v: &serde_json::Value) {
+    if let Some(enc) = dpapi::protect(v.to_string().as_bytes()) {
+        let _ = std::fs::write(cache_path(), enc);
+    }
+}
+fn clear_cache() {
+    let _ = std::fs::remove_file(cache_path());
+    let _ = std::fs::remove_file(state::state_dir().join("github.json")); // pre-release plain cache
 }
 fn load_token() -> Option<String> {
     let raw = std::fs::read(token_path()).ok()?;
@@ -110,7 +125,8 @@ fn http(method: &str, url: &str, token: Option<&str>, form: &[(&str, &str)]) -> 
     let sys = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
     let exe = std::path::Path::new(&sys).join(r"System32\curl.exe");
     let child = Command::new(if exe.exists() { exe.as_os_str().to_owned() } else { "curl.exe".into() })
-        .args(["-s", "-S", "--max-time", "15", "-w", "\n%{http_code}", "-K", "-"])
+        // -q first: ignore any personal .curlrc so the output format is always ours.
+        .args(["-q", "-s", "-S", "--max-time", "15", "-w", "\n%{http_code}", "-K", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -168,13 +184,13 @@ fn settle(mut v: serde_json::Value) -> serde_json::Value {
         "ok" => {
             UNLOCKED.store(true, Ordering::Relaxed);
             v["checked"] = state::now().into();
-            let _ = std::fs::write(cache_path(), v.to_string());
+            save_cache(&v);
         }
         "offline" => {
             // Trust a recent successful check so the app still opens without internet.
-            let cached = std::fs::read_to_string(cache_path()).ok().map(|t| json(&t));
-            if let Some(mut c) = cached {
-                let fresh = c["checked"].as_u64().is_some_and(|t| state::now().saturating_sub(t) < OFFLINE_GRACE_SECS);
+            // A timestamp in the future (clock moved back) is treated as stale.
+            if let Some(mut c) = load_cache() {
+                let fresh = c["checked"].as_u64().and_then(|t| state::now().checked_sub(t)).is_some_and(|age| age < OFFLINE_GRACE_SECS);
                 if fresh && c["state"] == "ok" {
                     UNLOCKED.store(true, Ordering::Relaxed);
                     c["offline"] = true.into();
@@ -186,10 +202,11 @@ fn settle(mut v: serde_json::Value) -> serde_json::Value {
         }
         "pending" => {}
         _ => {
+            // Signed out, or signed in without a star: no stale "ok" may survive for offline use.
             UNLOCKED.store(false, Ordering::Relaxed);
+            clear_cache();
             if st == "signedout" {
                 let _ = std::fs::remove_file(token_path());
-                let _ = std::fs::remove_file(cache_path());
             }
         }
     }
@@ -249,7 +266,7 @@ pub fn poll() -> Result<serde_json::Value, String> {
 
 pub fn sign_out() {
     let _ = std::fs::remove_file(token_path());
-    let _ = std::fs::remove_file(cache_path());
+    clear_cache();
     UNLOCKED.store(false, Ordering::Relaxed);
 }
 
@@ -270,6 +287,26 @@ mod tests {
         let v = start().expect("device code");
         assert!(v["user_code"].as_str().is_some_and(|c| c.len() >= 8), "{v}");
         *DEVICE_CODE.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn offline_grace_rules() {
+        // Tests use a private state dir (see state::state_dir), so the real sign-in is untouched.
+        let offline = || settle(serde_json::json!({ "state": "offline" }))["state"].clone();
+
+        // Plain (unencrypted) cache is ignored.
+        std::fs::write(cache_path(), r#"{"state":"ok","checked":9999999999}"#).unwrap();
+        assert_eq!(offline(), "offline");
+        assert!(!unlocked());
+        // A recent real success unlocks while offline...
+        settle(serde_json::json!({ "state": "ok", "login": "t" }));
+        assert_eq!(offline(), "ok");
+        // ...but a later "nostar" wipes it.
+        settle(serde_json::json!({ "state": "nostar", "login": "t" }));
+        assert_eq!(offline(), "offline");
+        // A timestamp from the future is stale.
+        save_cache(&serde_json::json!({ "state": "ok", "checked": state::now() + 86_400 }));
+        assert_eq!(offline(), "offline");
     }
 
     #[test]

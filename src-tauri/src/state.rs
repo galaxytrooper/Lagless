@@ -40,21 +40,11 @@ pub struct Store {
 
 pub fn state_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    #[allow(unused_variables)]
     let dir = base.join("Lagless");
-    if !dir.join("state.json").exists() {
-        // Carry backups over from the app's previous name so earlier changes stay revertible.
-        let old = base.join("TweakForge");
-        if old.join("state.json").exists() {
-            let _ = std::fs::create_dir_all(&dir);
-            if let Ok(entries) = std::fs::read_dir(&old) {
-                for e in entries.flatten() {
-                    if e.path().is_file() {
-                        let _ = std::fs::copy(e.path(), dir.join(e.file_name()));
-                    }
-                }
-            }
-        }
-    }
+    // Unit tests never touch the real backups or sign-in.
+    #[cfg(test)]
+    let dir = std::env::temp_dir().join(format!("lagless-test-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     dir
 }

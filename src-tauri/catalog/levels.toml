@@ -1,23 +1,28 @@
 # FPS Boost levels. Performance includes everything in Essential.
 # Levels never include Advanced tweaks or tweaks that lower security (Spectre, VBS, hypervisor,
-# Windows Update): those stay manual, one by one.
+# turning Windows Update off): those stay manual, one by one. Trade-offs ("lose") are shown in the
+# confirmation dialog, not on the cards.
 
 [[level]]
 id = "essential"
 name = "Essential"
-tone = "green"
-tagline = "Maximum FPS without losing anything you use."
+tone = "cyan"
+tagline = "Maximum FPS for everyday gaming."
 blurb = "Game scheduling and priority, Game Mode, no background recording, raw mouse input, all cores awake, no CPU/PCIe/USB/network power saving, MSI interrupts, exclusive fullscreen, low-latency networking and less background load. The recommended level for every gaming PC."
 lose = [
-  "Higher idle power draw and temperatures (laptops lose some battery life)",
-  "Windows Update stops installing GPU and chipset drivers for you",
+  "Higher idle power use and temperatures; on laptops, battery life drops because power saving is off on battery too",
+  "Windows Update stops installing drivers (use the Drivers page or your vendor app) and won't restart the PC while you're signed in",
+  "No game clips or recordings through Windows (Win+Alt+R); the Xbox button no longer opens Game Bar",
+  "Widgets board, per-app data usage stats, peer-to-peer update sharing and the Sticky/Toggle/Filter Keys shortcuts are off",
 ]
 ids = [
+  # power plan first: the CPU/PCIe/USB power settings below then go into that plan
+  "power_ultimate",
   # scheduling & CPU
   "cpu_priority_separation", "cpu_system_responsiveness", "cpu_power_throttling", "cpu_boost_aggressive",
   "cpu_core_parking", "cpu_min_state", "cpu_timer_resolution",
   # power
-  "power_ultimate", "power_wake_timers_off", "power_pcie_aspm_off", "power_disk_never_sleep", "power_wireless_max",
+  "power_wake_timers_off", "power_pcie_aspm_off", "power_disk_never_sleep", "power_wireless_max",
   # game & graphics
   "fse_game_mode", "fse_game_dvr_off", "fse_mmcss_games", "fse_network_throttling", "fse_gamebar_controller", "fse_fso_off",
   "dx_windowed_opt", "dx_gpu_pref_high", "gpu_hags", "gpu_msi_mode",
@@ -35,13 +40,13 @@ ids = [
 [[level]]
 id = "performance"
 name = "Performance"
-tone = "red"
+tone = "violet"
 tagline = "Every last frame. Turns off things you will notice."
 blurb = "Everything in Essential, plus no animations, transparency or visual effects, and background features like Game Bar, Xbox services, notifications, search indexing and SysMain switched off."
 lose = [
   "Windows looks plain: no animations, transparency, blur, fades or shadows",
   "Explorer shows icons instead of photo and video thumbnails",
-  "Game Bar (Win+G) captures and the Xbox app / Game Pass stop working",
+  "Game Bar (Win+G) and the Xbox app / Game Pass stop working",
   "No pop-up notifications, and Store apps can't run in the background",
   "Start menu and file search get slower (no indexing)",
   "Printing and scanning stop working",

@@ -403,14 +403,17 @@
     {
       "id": "essential",
       "name": "Essential",
-      "tone": "green",
-      "tagline": "Maximum FPS without losing anything you use.",
+      "tone": "cyan",
+      "tagline": "Maximum FPS for everyday gaming.",
       "blurb": "Game scheduling and priority, Game Mode, no background recording, raw mouse input, all cores awake, no CPU/PCIe/USB/network power saving, MSI interrupts, exclusive fullscreen, low-latency networking and less background load. The recommended level for every gaming PC.",
       "lose": [
-        "Higher idle power draw and temperatures (laptops lose some battery life)",
-        "Windows Update stops installing GPU and chipset drivers for you"
+        "Higher idle power use and temperatures; on laptops, battery life drops because power saving is off on battery too",
+        "Windows Update stops installing drivers (use the Drivers page or your vendor app) and won't restart the PC while you're signed in",
+        "No game clips or recordings through Windows (Win+Alt+R); the Xbox button no longer opens Game Bar",
+        "Widgets board, per-app data usage stats, peer-to-peer update sharing and the Sticky/Toggle/Filter Keys shortcuts are off"
       ],
       "ids": [
+        "power_ultimate",
         "cpu_priority_separation",
         "cpu_system_responsiveness",
         "cpu_power_throttling",
@@ -418,7 +421,6 @@
         "cpu_core_parking",
         "cpu_min_state",
         "cpu_timer_resolution",
-        "power_ultimate",
         "power_wake_timers_off",
         "power_pcie_aspm_off",
         "power_disk_never_sleep",
@@ -459,6 +461,7 @@
         "upd_no_auto_restart"
       ],
       "members": [
+        "power_ultimate",
         "cpu_priority_separation",
         "cpu_system_responsiveness",
         "cpu_power_throttling",
@@ -466,7 +469,6 @@
         "cpu_core_parking",
         "cpu_min_state",
         "cpu_timer_resolution",
-        "power_ultimate",
         "power_wake_timers_off",
         "power_pcie_aspm_off",
         "power_disk_never_sleep",
@@ -510,13 +512,13 @@
     {
       "id": "performance",
       "name": "Performance",
-      "tone": "red",
+      "tone": "violet",
       "tagline": "Every last frame. Turns off things you will notice.",
       "blurb": "Everything in Essential, plus no animations, transparency or visual effects, and background features like Game Bar, Xbox services, notifications, search indexing and SysMain switched off.",
       "lose": [
         "Windows looks plain: no animations, transparency, blur, fades or shadows",
         "Explorer shows icons instead of photo and video thumbnails",
-        "Game Bar (Win+G) captures and the Xbox app / Game Pass stop working",
+        "Game Bar (Win+G) and the Xbox app / Game Pass stop working",
         "No pop-up notifications, and Store apps can't run in the background",
         "Start menu and file search get slower (no indexing)",
         "Printing and scanning stop working"
@@ -543,6 +545,7 @@
         "svc_wia"
       ],
       "members": [
+        "power_ultimate",
         "cpu_priority_separation",
         "cpu_system_responsiveness",
         "cpu_power_throttling",
@@ -550,7 +553,6 @@
         "cpu_core_parking",
         "cpu_min_state",
         "cpu_timer_resolution",
-        "power_ultimate",
         "power_wake_timers_off",
         "power_pcie_aspm_off",
         "power_disk_never_sleep",
@@ -837,7 +839,7 @@
       ],
       "warn": null,
       "details": [],
-      "script": "$f = Join-Path $TF 'power_prev_scheme.txt'\nif (-not (Test-Path $f)) { ((powercfg /getactivescheme) -join ' ') -match '([0-9a-fA-F-]{36})' | Out-Null; Set-Content $f $Matches[1] }\n$existing = (powercfg /list) -join \"`n\" | Select-String -Pattern '([0-9a-fA-F-]{36})\\s+\\((?:Lagless|TweakForge) Ultimate\\)' -AllMatches\nif ($existing.Matches.Count -gt 0) { $guid = $existing.Matches[0].Groups[1].Value }\nelse {\n  $o = (powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61) -join ' '\n  if ($o -notmatch '([0-9a-fA-F-]{36})') { throw 'Could not create the Ultimate Performance plan' }\n  $guid = $Matches[1]\n  powercfg /changename $guid 'Lagless Ultimate' 'Ultimate Performance plan added by Lagless' | Out-Null\n}\npowercfg /setactive $guid\n'Activated Lagless Ultimate'",
+      "script": "$f = Join-Path $TF 'power_prev_scheme.txt'\nif (-not (Test-Path $f)) { ((powercfg /getactivescheme) -join ' ') -match '([0-9a-fA-F-]{36})' | Out-Null; Set-Content $f $Matches[1] }\n$existing = (powercfg /list) -join \"`n\" | Select-String -Pattern '([0-9a-fA-F-]{36})\\s+\\(Lagless Ultimate\\)' -AllMatches\nif ($existing.Matches.Count -gt 0) { $guid = $existing.Matches[0].Groups[1].Value }\nelse {\n  $o = (powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61) -join ' '\n  if ($o -notmatch '([0-9a-fA-F-]{36})') { throw 'Could not create the Ultimate Performance plan' }\n  $guid = $Matches[1]\n  powercfg /changename $guid 'Lagless Ultimate' 'Ultimate Performance plan added by Lagless' | Out-Null\n}\npowercfg /setactive $guid\n'Activated Lagless Ultimate'",
       "undo": "$f = Join-Path $TF 'power_prev_scheme.txt'\n$prev = if (Test-Path $f) { (Get-Content $f -Raw).Trim() } else { '381b4222-f694-41f0-9685-ff5bb260df2e' }\npowercfg /setactive $prev\nif ($LASTEXITCODE -ne 0) { powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e }\nRemove-Item $f -Force -ErrorAction SilentlyContinue\n'Restored the previous power plan'"
     },
     {

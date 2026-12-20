@@ -1,6 +1,6 @@
 import { ICONS } from './icons.js';
 import { gpuRender, cpuRender, boardRender, ramRender, gpuVendor, cpuVendor, shortCpu, shortGpu, shortBoard } from './hw.js';
-import { initTheme, applyTheme, themeMenuHtml } from './themes.js';
+import { initTheme, applyTheme, themeMenuHtml, setCalm } from './themes.js';
 import { createGate } from './gate.js';
 
 // ---------------------------------------------------------------- backend bridge
@@ -40,7 +40,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const icon = (name, cls = '') => `<span class="i ${cls}" aria-hidden="true">${ICONS[name] ?? ICONS['settings-2']}</span>`;
 const RISK = { safe: 'Safe', moderate: 'Moderate', advanced: 'Advanced' };
 const LEVEL_ICON = ['gauge', 'flame'];
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = () => document.documentElement.classList.contains('calm');
 
 function hydrateIcons(root = document) {
   root.querySelectorAll('[data-icon]').forEach((el) => {
@@ -321,9 +321,9 @@ function renderBanners() {
   }
   $('#banners').innerHTML = html;
   const u = S.user;
-  $('#admin-pill').innerHTML = `${u?.login ? `<div class="user-chip">${u.avatar ? `<img src="${esc(u.avatar)}" alt="" width="26" height="26">` : ''}<span class="grow"><strong>@${esc(u.login)}</strong><small>Starred ${icon('star')}</small></span>
-      <button class="tb-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${icon('log-out')}</button></div>` : ''}
-    <div class="admin-pill ${S.admin ? 'ok' : ''}"><span class="dot"></span>${S.admin ? 'Administrator' : 'Standard user (limited)'}<span style="flex:1"></span><span>v${esc(S.version)}</span></div>`;
+  $('#user-chip').innerHTML = `${u?.login ? `<div class="user-chip">${u.avatar ? `<img src="${esc(u.avatar)}" alt="" width="26" height="26">` : ''}<span class="grow"><strong>@${esc(u.login)}</strong><small>Starred ${icon('star')}</small></span>
+      <button class="tb-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${icon('log-out')}</button></div>` : ''}`;
+  $('#admin-pill').innerHTML = `<div class="admin-pill ${S.admin ? 'ok' : ''}"><span class="dot"></span>${S.admin ? 'Administrator' : 'Standard user (limited)'}</div>`;
 }
 
 function renderTitleStatus() {
@@ -577,7 +577,8 @@ async function revertIds(ids, title) {
     ok: `Revert ${todo.length}`,
   });
   if (r !== 'ok') return;
-  await batch(todo, 'revert', 'Revert');
+  // Undo in reverse order, so tweaks that build on each other unwind cleanly.
+  await batch(todo.slice().reverse(), 'revert', 'Revert');
 }
 
 // ---------------------------------------------------------------- FPS Boost
@@ -592,12 +593,13 @@ async function applyLevel(n) {
   const reboot = todo.some((id) => tw(id).reboot);
   const adminNote = S.admin ? '' : `<div class="callout">${icon('shield-alert')}<span>You're not running as administrator, so most of these will fail. Use “Restart as administrator” first.</span></div>`;
 
-  if (lv.tone === 'red') {
+  if (n === levels.length && n > 1) {
     const r = await dialog({
       tone: 'info',
       title: `${lv.name} mode`,
       html: `<p>${todo.length} tweak${todo.length > 1 ? 's' : ''} will be applied: everything in Essential, plus a few everyday features switched off for the most FPS:</p>
         ${loseList(lv.lose, lv.tone)}
+        ${upto.slice(0, -1).some((l) => l.ids.some((id) => todo.includes(id))) ? `<div class="lose-title">Also from Essential</div>${loseList(upto.slice(0, -1).flatMap((l) => l.lose), levels[0].tone)}` : ''}
         <div class="callout calm">${icon('history')}<span>A restore point is saved first, so you can undo everything in one step. You can also turn single tweaks back on here at any time.</span></div>${adminNote}`,
       ok: 'Create restore point & apply',
     });
@@ -617,7 +619,7 @@ async function applyLevel(n) {
       tone: 'info',
       title: `Apply ${lv.name}?`,
       html: `<p>${todo.length} tweak${todo.length > 1 ? 's' : ''} will be applied.${lv.ids.length ? '' : ''}${reboot ? ' Some take effect after a restart.' : ''}</p>
-        ${lose.length ? `<div class="lose-title">You give up</div><ul class="lose">${lose.map(([x, tone]) => `<li class="tone-${tone}">${icon('minus')}<span>${esc(x)}</span></li>`).join('')}</ul>` : `<p class="row-note ok">Nothing you'll notice. These are pure gains.</p>`}${adminNote}`,
+        ${lose.length ? `<div class="lose-title">${n === 1 ? 'Small trade-offs' : 'You give up'}</div><ul class="lose">${lose.map(([x, tone]) => `<li class="tone-${tone}">${icon('minus')}<span>${esc(x)}</span></li>`).join('')}</ul>` : ''}${adminNote}`,
       ok: `Apply ${todo.length}`,
     });
     if (r !== 'ok') return;
@@ -644,12 +646,11 @@ function levelCardHtml(s, st) {
   const l = s.l;
   const reached = s.n <= st.reached;
   const pct = s.total ? (s.on / s.total) * 100 : 0;
-  const lose = l.lose.length
-    ? `<div class="lose-title">You give up</div>${loseList(l.lose, l.tone)}`
-    : `<div class="lose-title">You give up</div><ul class="lose"><li>${icon('check')}<span>Nothing you'll notice</span></li></ul>`;
+  // Trade-offs are listed in the confirmation dialog, not on the card.
+  const lose = '';
   const action = reached
     ? `<button class="btn btn-ghost btn-sm" data-act="boost-down" data-n="${s.n}"><span class="lbl">${icon('undo-2')}Step down</span></button>`
-    : `<button class="btn btn-tone btn-sm" data-act="boost-apply" data-n="${s.n}"><span class="lbl">${icon(l.tone === 'red' ? 'flame' : 'rocket')}Apply ${esc(l.name)}</span></button>`;
+    : `<button class="btn btn-tone btn-sm" data-act="boost-apply" data-n="${s.n}"><span class="lbl">${icon(s.n > 1 ? 'flame' : 'rocket')}Apply ${esc(l.name)}</span></button>`;
   return `<article class="level fx tone-${l.tone} ${reached ? 'reached' : ''}" data-act="boost-sel" data-n="${s.n}" aria-selected="${S.boostSel === s.n}">
     <div class="level-top"><span class="level-num">${s.n === 1 ? 'Recommended' : 'Maximum'}</span><span class="level-ic">${icon(LEVEL_ICON[s.n - 1])}</span></div>
     <h3>${esc(l.name)}</h3>
@@ -673,11 +674,11 @@ function boostHtml() {
   const st = levelStats();
   if (!S.boostSel) S.boostSel = Math.min(LV().length, st.reached + 1);
   return `<header class="page-head"><div class="page-icon">${icon('gauge')}</div>
-      <div class="grow"><h1><span class="grad-text">FPS Boost</span></h1><p>Two modes. <strong>Essential</strong> is the strong, safe default: maximum FPS without losing anything you use. <strong>Performance</strong> adds everything else and turns off features you will notice.</p></div></header>
+      <div class="grow"><h1><span class="grad-text">FPS Boost</span></h1><p>Two modes. <strong>Essential</strong> is the strong, recommended default for maximum FPS. <strong>Performance</strong> adds everything else and turns off features you will notice.</p></div></header>
     ${trackHtml(st)}
     <div class="levels" id="levels">${st.out.map((s) => levelCardHtml(s, st)).join('')}</div>
     <div id="boost-details">${boostDetailsHtml()}</div>
-    <div class="footnote">${icon('info')}<span>Levels never include Advanced tweaks or anything that lowers security (Spectre/Meltdown mitigations, Memory Integrity, the hypervisor, Windows Update). Those stay in their categories, one switch at a time.</span></div>`;
+    <div class="footnote">${icon('info')}<span>FPS Boost never includes Advanced tweaks or anything that lowers security (Spectre/Meltdown mitigations, Memory Integrity, the hypervisor, turning Windows Update off). Those stay in their categories, one switch at a time.</span></div>`;
 }
 
 function renderBoostStats() {
@@ -848,7 +849,7 @@ async function renderDashStats() {
       : S.scriptsLoaded ? 'Not boosted yet' : 'Checking your PC…';
     $('#hero-sub').textContent = lv
       ? `${lv.tagline} ${st.allOn} of ${st.allTotal} boost tweaks are on.`
-      : S.scriptsLoaded ? `Turn on Essential for maximum FPS without losing anything. ${st.allOn} of ${st.allTotal} boost tweaks are already on.` : 'Reading which tweaks are already active.';
+      : S.scriptsLoaded ? `Turn on Essential for maximum FPS. ${st.allOn} of ${st.allTotal} boost tweaks are already on.` : 'Reading which tweaks are already active.';
     const needle = $('#needle');
     if (needle) requestAnimationFrame(() => { needle.style.transform = `rotate(${-90 + (st.value / LV().length) * 180}deg)`; });
     document.querySelectorAll('.seg-arc').forEach((sgm) => sgm.classList.toggle('lit', Number(sgm.dataset.seg) <= st.reached));
@@ -1161,7 +1162,7 @@ function renderPalette(q) {
   const ul = $('#palette-results');
   if (!palItems.length) { ul.innerHTML = `<li class="palette-empty" aria-disabled="true">No tweaks match “${esc(q)}”.</li>`; return; }
   ul.innerHTML = palItems.map((it, i) => {
-    if (it.type === 'view') return `<li role="option" data-i="${i}" aria-selected="${i === 0}">${icon(it.icon)}<div class="pr-main"><div class="pr-name">${esc(it.name)}</div><div class="pr-cat">Levels 1–4</div></div>${icon('chevron-right', 'i-sm')}</li>`;
+    if (it.type === 'view') return `<li role="option" data-i="${i}" aria-selected="${i === 0}">${icon(it.icon)}<div class="pr-main"><div class="pr-name">${esc(it.name)}</div><div class="pr-cat">Essential · Performance</div></div>${icon('chevron-right', 'i-sm')}</li>`;
     if (it.type === 'cat') return `<li role="option" data-i="${i}" aria-selected="${i === 0}">${icon(it.c.icon)}<div class="pr-main"><div class="pr-name">${esc(it.c.name)}</div><div class="pr-cat">Category</div></div>${icon('chevron-right', 'i-sm')}</li>`;
     const st = S.status[it.t.id];
     const stl = st === 'applied' ? '<span class="badge safe">On</span>' : it.t.kind === 'action' ? '<span class="badge">Action</span>' : '';
@@ -1293,6 +1294,7 @@ window.addEventListener('hashchange', () => {
 });
 window.addEventListener('resize', () => requestAnimationFrame(moveIndicator));
 document.addEventListener('keydown', (e) => {
+  if (document.body.classList.contains('locked')) return; // sign-in screen is up
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
   else if (e.key === '/' && !e.target.closest('input, textarea') && $('#palette').hidden) { e.preventDefault(); openPalette(); }
 });
@@ -1312,6 +1314,8 @@ themeBtn.addEventListener('click', (e) => {
   themePop.querySelector('[aria-checked="true"]')?.focus();
 });
 themePop.addEventListener('click', (e) => {
+  const m = e.target.closest('[data-calm]');
+  if (m) { const on = m.getAttribute('aria-checked') !== 'true'; setCalm(on); m.setAttribute('aria-checked', String(on)); return; }
   const b = e.target.closest('[data-theme-id]');
   if (!b) return;
   applyTheme(b.dataset.themeId);

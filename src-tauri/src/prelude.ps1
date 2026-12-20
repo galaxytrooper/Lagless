@@ -26,9 +26,18 @@ function TF-PwrGet($Sub, $Set) {
   if ($m.Count -lt 2) { return $null }
   return @([Convert]::ToInt64($m[$m.Count - 2].Value, 16), [Convert]::ToInt64($m[$m.Count - 1].Value, 16))
 }
+function TF-PwrActive {
+  $m = [regex]::Match(((powercfg /getactivescheme) -join ' '), '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
+  if ($m.Success) { $m.Value } else { $null }
+}
+# The backup remembers which plan it came from, so a revert writes the old values back into
+# that plan even if another plan (e.g. Lagless Ultimate) is active by then.
 function TF-PwrSet($Sub, $Set, $Value) {
   $f = Join-Path $TF "pwr_$Set.json"
-  if (-not (Test-Path $f)) { $c = TF-PwrGet $Sub $Set; if ($c) { ConvertTo-Json @($c) -Compress | Set-Content $f } }
+  if (-not (Test-Path $f)) {
+    $c = TF-PwrGet $Sub $Set
+    if ($c) { [pscustomobject]@{ scheme = (TF-PwrActive); ac = $c[0]; dc = $c[1] } | ConvertTo-Json -Compress | Set-Content $f }
+  }
   powercfg /setacvalueindex SCHEME_CURRENT $Sub $Set $Value | Out-Null
   powercfg /setdcvalueindex SCHEME_CURRENT $Sub $Set $Value | Out-Null
   powercfg /setactive SCHEME_CURRENT | Out-Null
@@ -36,11 +45,18 @@ function TF-PwrSet($Sub, $Set, $Value) {
 }
 function TF-PwrRestore($Sub, $Set, $Fallback) {
   $f = Join-Path $TF "pwr_$Set.json"
-  $ac = $Fallback; $dc = $Fallback
-  if (Test-Path $f) { $c = @(Get-Content $f -Raw | ConvertFrom-Json); $ac = $c[0]; $dc = $c[1]; Remove-Item $f -Force }
-  powercfg /setacvalueindex SCHEME_CURRENT $Sub $Set $ac | Out-Null
-  powercfg /setdcvalueindex SCHEME_CURRENT $Sub $Set $dc | Out-Null
-  powercfg /setactive SCHEME_CURRENT | Out-Null
+  $ac = $Fallback; $dc = $Fallback; $scheme = 'SCHEME_CURRENT'
+  if (Test-Path $f) {
+    $c = Get-Content $f -Raw | ConvertFrom-Json
+    if ($c -is [array]) { $ac = $c[0]; $dc = $c[1] }   # older backups: [ac, dc]
+    else { $ac = $c.ac; $dc = $c.dc; if ($c.scheme) { $scheme = $c.scheme } }
+  }
+  # If the original plan was deleted, fall back to the active plan.
+  if ($scheme -ne 'SCHEME_CURRENT' -and -not ((powercfg /list) -match $scheme)) { $scheme = 'SCHEME_CURRENT' }
+  powercfg /setacvalueindex $scheme $Sub $Set $ac | Out-Null
+  powercfg /setdcvalueindex $scheme $Sub $Set $dc | Out-Null
+  if ($scheme -eq 'SCHEME_CURRENT' -or $scheme -eq (TF-PwrActive)) { powercfg /setactive SCHEME_CURRENT | Out-Null }
+  if (Test-Path $f) { Remove-Item $f -Force }
 }
 function TF-PwrIs($Sub, $Set, $Value) {
   $c = TF-PwrGet $Sub $Set

@@ -43,7 +43,7 @@ struct CatalogFile {
 pub struct Level {
     pub id: String,
     pub name: String,
-    /// green | yellow | orange | red
+    /// cyan (Essential) | violet (Performance)
     pub tone: String,
     pub tagline: String,
     pub blurb: String,
@@ -466,7 +466,7 @@ impl Catalog {
 
         let mut seen: Vec<String> = vec![];
         for l in levels.iter_mut() {
-            if !["green", "yellow", "orange", "red"].contains(&l.tone.as_str()) {
+            if !["cyan", "violet"].contains(&l.tone.as_str()) {
                 return Err(format!("level {}: bad tone {}", l.id, l.tone));
             }
             for id in &l.ids {
@@ -542,7 +542,7 @@ mod tests {
             assert!(!p.members.is_empty(), "preset {} is empty", p.id);
         }
         assert_eq!(c.levels.len(), 2, "expected two FPS levels");
-        assert_eq!(c.levels.last().unwrap().tone, "red");
+        assert!(c.levels.iter().all(|l| !l.lose.is_empty()), "every level must list its trade-offs");
         for w in c.levels.windows(2) {
             assert!(w[1].members.len() > w[0].members.len(), "levels must be cumulative");
         }

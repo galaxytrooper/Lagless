@@ -6,7 +6,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 export function createGate({ invoke, icon, onUnlock }) {
   const gate = document.getElementById('gate');
   const sheet = document.getElementById('gate-sheet');
-  let pollTimer = 0, flow = null, repo = 'galaxytrooper/Lagless', user = null;
+  let pollTimer = 0, pollGen = 0, flow = null, repo = 'galaxytrooper/Lagless', user = null;
   const repoUrl = () => `https://github.com/${repo}`;
   const open = (url) => invoke('open_target', { target: url }).catch(() => window.open(url, '_blank'));
 
@@ -49,10 +49,15 @@ export function createGate({ invoke, icon, onUnlock }) {
     sheet.querySelector('.gh-btn, .gate-icon')?.focus({ preventScroll: true });
   }
 
-  function show() { gate.hidden = false; document.body.classList.add('locked'); }
+  // While locked, the app behind the sheet can't be reached by mouse or keyboard.
+  const app = () => document.querySelector('.app');
+  function show() { gate.hidden = false; document.body.classList.add('locked'); if (app()) app().inert = true; }
   function hide() {
     gate.classList.add('leaving');
-    setTimeout(() => { gate.hidden = true; gate.classList.remove('leaving'); document.body.classList.remove('locked'); }, 500);
+    setTimeout(() => {
+      gate.hidden = true; gate.classList.remove('leaving');
+      document.body.classList.remove('locked'); if (app()) app().inert = false;
+    }, 500);
   }
 
   function handle(r) {
@@ -70,12 +75,16 @@ export function createGate({ invoke, icon, onUnlock }) {
     try { handle(await invoke('auth_status')); } catch (e) { render('error', { message: String(e) }); }
   }
 
-  function stopPoll() { clearTimeout(pollTimer); pollTimer = 0; }
+  // Each sign-in attempt gets a generation number; a poll that finishes after Cancel or a
+  // restart sees a newer generation and quietly stops, so only one loop ever runs.
+  function stopPoll() { clearTimeout(pollTimer); pollTimer = 0; pollGen++; }
   async function poll(interval) {
+    const gen = pollGen;
     pollTimer = setTimeout(async () => {
+      if (gen !== pollGen) return;
       let r;
-      try { r = await invoke('auth_poll'); } catch (e) { render('error', { message: String(e) }); return; }
-      if (!flow) return;
+      try { r = await invoke('auth_poll'); } catch (e) { if (gen === pollGen) render('error', { message: String(e) }); return; }
+      if (gen !== pollGen || !flow) return;
       if (r.state === 'pending') return poll(Math.max(interval, Number(r.interval) || interval));
       flow = null;
       if (r.state === 'expired') return render('error', { message: 'The code expired. Start again to get a new one.' });

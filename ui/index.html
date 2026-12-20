@@ -18,10 +18,6 @@
     <div class="tb-crumb" id="crumb" data-tauri-drag-region></div>
     <div class="tb-fill" data-tauri-drag-region></div>
     <div class="tb-status" id="tb-status" data-tauri-drag-region></div>
-    <div class="theme-wrap">
-      <button class="tb-btn" id="theme-btn" type="button" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" title="Theme"><span class="i" data-icon="palette"></span></button>
-      <div class="theme-pop" id="theme-pop" role="menu" hidden></div>
-    </div>
     <div class="win-ctrls">
       <button class="win-btn" id="win-min" type="button" aria-label="Minimize" title="Minimize"><span class="i" data-icon="minus"></span></button>
       <button class="win-btn" id="win-max" type="button" aria-label="Maximize" title="Maximize"><span class="i" data-icon="square"></span></button>
@@ -44,7 +40,16 @@
         <kbd>Ctrl K</kbd>
       </button>
       <nav id="nav" class="nav"></nav>
-      <div class="sidebar-foot" id="admin-pill"></div>
+      <div class="sidebar-foot">
+        <div id="user-chip"></div>
+        <div class="foot-row">
+          <div id="admin-pill"></div>
+          <div class="theme-wrap">
+            <button class="tb-btn" id="theme-btn" type="button" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" title="Theme"><span class="i" data-icon="palette"></span></button>
+            <div class="theme-pop" id="theme-pop" role="menu" hidden></div>
+          </div>
+        </div>
+      </div>
     </aside>
 
     <main class="main" id="main" tabindex="-1">
