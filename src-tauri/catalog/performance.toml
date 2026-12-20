@@ -1,0 +1,483 @@
+# CPU, Power, Memory, Storage, BCD
+
+# ============================================================ CPU
+
+[[tweak]]
+id = "cpu_priority_separation"
+cat = "cpu"
+name = "Favor foreground apps (Win32PrioritySeparation 0x26)"
+desc = "Short, variable quanta with a 3:1 boost for the active window. Games and the app you are using get CPU time first."
+tags = ["gaming"]
+recommended = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl', name = "Win32PrioritySeparation", dword = 0x26, def = 2 } ]
+
+[[tweak]]
+id = "cpu_power_throttling"
+cat = "cpu"
+name = "Disable power throttling"
+desc = "Stops Windows from running background apps on efficiency cores or at reduced clocks. Mostly helps laptops and hybrid Intel CPUs."
+tags = ["gaming"]
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling', name = "PowerThrottlingOff", dword = 1 } ]
+
+[[tweak]]
+id = "cpu_system_responsiveness"
+cat = "cpu"
+also = ["fse"]
+name = "Reserve less CPU for background multimedia"
+desc = "Lowers MMCSS SystemResponsiveness from 20% to 10%, so foreground games keep more CPU time."
+tags = ["gaming"]
+recommended = true
+do = [ { reg = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile', name = "SystemResponsiveness", dword = 10, def = 20 } ]
+
+[[tweak]]
+id = "cpu_core_parking"
+cat = "cpu"
+name = "Disable core parking"
+desc = "Keeps every core unparked (minimum 100% unparked cores) on the active power plan, avoiding wake-up latency spikes."
+tags = ["gaming"]
+script = '''TF-PwrSet '54533251-82be-4824-96c1-47b60b740d00' '0cc5b647-c1df-4637-891a-dec35c318583' 100'''
+undo = '''TF-PwrRestore '54533251-82be-4824-96c1-47b60b740d00' '0cc5b647-c1df-4637-891a-dec35c318583' 10'''
+check = '''TF-PwrIs '54533251-82be-4824-96c1-47b60b740d00' '0cc5b647-c1df-4637-891a-dec35c318583' 100'''
+
+[[tweak]]
+id = "cpu_min_state"
+cat = "cpu"
+name = "Minimum processor state 100%"
+desc = "The CPU never drops below its base clock. Lowest latency, but more heat and power draw at idle."
+risk = "moderate"
+script = '''TF-PwrSet '54533251-82be-4824-96c1-47b60b740d00' '893dee8e-2bef-41e0-89c6-b55d0929964c' 100'''
+undo = '''TF-PwrRestore '54533251-82be-4824-96c1-47b60b740d00' '893dee8e-2bef-41e0-89c6-b55d0929964c' 5'''
+check = '''TF-PwrIs '54533251-82be-4824-96c1-47b60b740d00' '893dee8e-2bef-41e0-89c6-b55d0929964c' 100'''
+
+[[tweak]]
+id = "cpu_boost_aggressive"
+cat = "cpu"
+name = "Aggressive turbo boost"
+desc = "Sets processor performance boost mode to Aggressive so the CPU reaches turbo clocks immediately."
+tags = ["gaming"]
+script = '''TF-PwrSet '54533251-82be-4824-96c1-47b60b740d00' 'be337238-0d82-4146-a960-4f3749d470c7' 2'''
+undo = '''TF-PwrRestore '54533251-82be-4824-96c1-47b60b740d00' 'be337238-0d82-4146-a960-4f3749d470c7' 1'''
+check = '''TF-PwrIs '54533251-82be-4824-96c1-47b60b740d00' 'be337238-0d82-4146-a960-4f3749d470c7' 2'''
+
+[[tweak]]
+id = "cpu_idle_disable"
+cat = "cpu"
+name = "Disable CPU idle states"
+desc = "Cores never enter C-states. Can shave microseconds off latency, but every core shows 100% usage and runs hot. Desktops only."
+risk = "advanced"
+warn = "Your CPU will run at full power constantly. Do not use this on a laptop or with weak cooling."
+script = '''TF-PwrSet '54533251-82be-4824-96c1-47b60b740d00' '5d76a2ca-e8c0-402f-a133-2158492d58ad' 1'''
+undo = '''TF-PwrRestore '54533251-82be-4824-96c1-47b60b740d00' '5d76a2ca-e8c0-402f-a133-2158492d58ad' 0'''
+check = '''TF-PwrIs '54533251-82be-4824-96c1-47b60b740d00' '5d76a2ca-e8c0-402f-a133-2158492d58ad' 1'''
+
+[[tweak]]
+id = "cpu_timer_resolution"
+cat = "cpu"
+also = ["fse"]
+name = "Global timer resolution requests"
+desc = "Windows 11 makes timer resolution per-process. This restores the global behaviour some games and tools rely on."
+tags = ["gaming"]
+risk = "moderate"
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel', name = "GlobalTimerResolutionRequests", dword = 1 } ]
+
+[[tweak]]
+id = "cpu_spectre_meltdown"
+cat = "cpu"
+name = "Disable Spectre & Meltdown mitigations"
+desc = "Recovers a few percent of CPU performance on older processors by turning off speculative-execution mitigations."
+risk = "advanced"
+reboot = true
+warn = "This removes protection against Spectre and Meltdown attacks. Only do this on a PC that never runs untrusted code."
+do = [
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', name = "FeatureSettingsOverride", dword = 3 },
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', name = "FeatureSettingsOverrideMask", dword = 3 },
+]
+
+[[tweak]]
+id = "cpu_vbs_off"
+cat = "cpu"
+name = "Disable Memory Integrity & VBS"
+desc = "Turns off virtualization-based security and HVCI, which cost 5–15% in some games. Breaks features that need VBS."
+risk = "advanced"
+reboot = true
+tags = ["gaming"]
+warn = "Memory Integrity protects the kernel from malicious drivers. Disabling it lowers your security."
+do = [
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard', name = "EnableVirtualizationBasedSecurity", dword = 0 },
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity', name = "Enabled", dword = 0 },
+]
+
+[[tweak]]
+id = "cpu_dps_latency"
+cat = "cpu"
+name = "Disable fault tolerant heap"
+desc = "Stops Windows from silently applying slower heap mitigations to apps that crashed before."
+risk = "moderate"
+do = [ { reg = 'HKLM\SOFTWARE\Microsoft\FTH', name = "Enabled", dword = 0, def = 1 } ]
+
+# ============================================================ POWER
+
+[[tweak]]
+id = "power_ultimate"
+cat = "power"
+name = "Ultimate Performance power plan"
+desc = "Adds and activates Microsoft's hidden Ultimate Performance plan, which removes power-saving micro-latencies."
+tags = ["gaming"]
+recommended = true
+script = '''
+$f = Join-Path $TF 'power_prev_scheme.txt'
+if (-not (Test-Path $f)) { ((powercfg /getactivescheme) -join ' ') -match '([0-9a-fA-F-]{36})' | Out-Null; Set-Content $f $Matches[1] }
+$existing = (powercfg /list) -join "`n" | Select-String -Pattern '([0-9a-fA-F-]{36})\s+\((?:Lagless|TweakForge) Ultimate\)' -AllMatches
+if ($existing.Matches.Count -gt 0) { $guid = $existing.Matches[0].Groups[1].Value }
+else {
+  $o = (powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61) -join ' '
+  if ($o -notmatch '([0-9a-fA-F-]{36})') { throw 'Could not create the Ultimate Performance plan' }
+  $guid = $Matches[1]
+  powercfg /changename $guid 'Lagless Ultimate' 'Ultimate Performance plan added by Lagless' | Out-Null
+}
+powercfg /setactive $guid
+'Activated Lagless Ultimate'
+'''
+undo = '''
+$f = Join-Path $TF 'power_prev_scheme.txt'
+$prev = if (Test-Path $f) { (Get-Content $f -Raw).Trim() } else { '381b4222-f694-41f0-9685-ff5bb260df2e' }
+powercfg /setactive $prev
+if ($LASTEXITCODE -ne 0) { powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e }
+Remove-Item $f -Force -ErrorAction SilentlyContinue
+'Restored the previous power plan'
+'''
+check = '''((powercfg /getactivescheme) -join ' ') -match 'Lagless Ultimate|TweakForge Ultimate|Ultimate Performance' '''
+
+[[tweak]]
+id = "power_hibernate_off"
+cat = "power"
+also = ["ctt", "storage"]
+name = "Disable hibernation"
+desc = "Deletes hiberfil.sys (often several GB) and stops hibernate. Sleep still works."
+tags = ["ctt"]
+recommended = true
+script = '''powercfg /hibernate off; if ($LASTEXITCODE -ne 0) { throw 'powercfg failed' }; 'Hibernation disabled' '''
+undo = '''powercfg /hibernate on; 'Hibernation enabled' '''
+check = '''(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -ErrorAction SilentlyContinue).HibernateEnabled -eq 0'''
+
+[[tweak]]
+id = "power_fast_startup_off"
+cat = "power"
+name = "Disable Fast Startup"
+desc = "Makes Shut down a real shutdown, so drivers and uptime fully reset. Fixes many dual-boot and driver issues."
+recommended = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power', name = "HiberbootEnabled", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "power_pcie_aspm_off"
+cat = "power"
+name = "Disable PCI Express link state power management"
+desc = "Keeps PCIe links (GPU, NVMe, NIC) at full power, avoiding wake-up latency."
+tags = ["gaming"]
+script = '''TF-PwrSet '501a4d13-42af-4429-9fd1-a8218c268e20' 'ee12f906-d277-404b-b6da-e5fa1a576df5' 0'''
+undo = '''TF-PwrRestore '501a4d13-42af-4429-9fd1-a8218c268e20' 'ee12f906-d277-404b-b6da-e5fa1a576df5' 1'''
+check = '''TF-PwrIs '501a4d13-42af-4429-9fd1-a8218c268e20' 'ee12f906-d277-404b-b6da-e5fa1a576df5' 0'''
+
+[[tweak]]
+id = "power_disk_never_sleep"
+cat = "power"
+also = ["storage"]
+name = "Never turn off hard disks"
+desc = "Stops drives from spinning down, so there are no multi-second stalls when a sleeping HDD is accessed."
+script = '''TF-PwrSet '0012ee47-9041-4b5d-9b77-535fba8b1442' '6738e2c4-e8a5-4a42-b16a-e040e769756e' 0'''
+undo = '''TF-PwrRestore '0012ee47-9041-4b5d-9b77-535fba8b1442' '6738e2c4-e8a5-4a42-b16a-e040e769756e' 1200'''
+check = '''TF-PwrIs '0012ee47-9041-4b5d-9b77-535fba8b1442' '6738e2c4-e8a5-4a42-b16a-e040e769756e' 0'''
+
+[[tweak]]
+id = "power_wireless_max"
+cat = "power"
+also = ["network"]
+name = "Wi-Fi adapter at maximum performance"
+desc = "Disables Wi-Fi power saving on the active plan. Lowers ping spikes on wireless connections."
+tags = ["gaming"]
+script = '''TF-PwrSet '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1' '12bbebe6-58d6-4636-95bb-3217ef867c1a' 0'''
+undo = '''TF-PwrRestore '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1' '12bbebe6-58d6-4636-95bb-3217ef867c1a' 0'''
+check = '''TF-PwrIs '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1' '12bbebe6-58d6-4636-95bb-3217ef867c1a' 0'''
+
+[[tweak]]
+id = "power_wake_timers_off"
+cat = "power"
+name = "Disable wake timers"
+desc = "Stops scheduled tasks and updates from waking the PC from sleep in the middle of the night."
+recommended = true
+script = '''TF-PwrSet '238c9fa8-0aad-41ed-83f4-97be242c8f20' 'bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d' 0'''
+undo = '''TF-PwrRestore '238c9fa8-0aad-41ed-83f4-97be242c8f20' 'bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d' 1'''
+check = '''TF-PwrIs '238c9fa8-0aad-41ed-83f4-97be242c8f20' 'bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d' 0'''
+
+[[tweak]]
+id = "power_never_sleep_ac"
+cat = "power"
+name = "Never sleep when plugged in"
+desc = "Sets the sleep timeout to Never on AC power. Useful for desktops that run downloads or servers."
+risk = "moderate"
+script = '''TF-PwrSet '238c9fa8-0aad-41ed-83f4-97be242c8f20' '29f6c1db-86da-48c5-9fdb-f2b67b1f44da' 0'''
+undo = '''TF-PwrRestore '238c9fa8-0aad-41ed-83f4-97be242c8f20' '29f6c1db-86da-48c5-9fdb-f2b67b1f44da' 1800'''
+check = '''TF-PwrIs '238c9fa8-0aad-41ed-83f4-97be242c8f20' '29f6c1db-86da-48c5-9fdb-f2b67b1f44da' 0'''
+
+[[tweak]]
+id = "power_energy_estimation"
+cat = "power"
+name = "Disable energy estimation"
+desc = "Turns off the per-app energy estimation engine that runs in the background."
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Power', name = "EnergyEstimationEnabled", dword = 0 } ]
+
+[[tweak]]
+id = "power_restore_balanced"
+cat = "power"
+kind = "action"
+name = "Switch to the Balanced plan"
+desc = "Activates Windows' default Balanced power plan, for example on a laptop when you are on battery."
+script = '''powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e; 'Balanced plan active' '''
+
+[[tweak]]
+id = "power_report"
+cat = "power"
+kind = "action"
+name = "Generate an energy report"
+desc = "Runs a 60-second power efficiency analysis and opens the HTML report."
+script = '''$f = Join-Path $env:TEMP 'lagless-energy-report.html'; powercfg /energy /output $f /duration 60 | Out-Null; Start-Process $f; "Report saved to $f"'''
+
+# ============================================================ MEMORY
+
+[[tweak]]
+id = "mem_paging_executive"
+cat = "memory"
+name = "Keep kernel and drivers in RAM"
+desc = "Sets DisablePagingExecutive so kernel-mode code is never paged to disk. Good with 16 GB of RAM or more."
+risk = "moderate"
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', name = "DisablePagingExecutive", dword = 1, def = 0 } ]
+
+[[tweak]]
+id = "mem_compression_off"
+cat = "memory"
+name = "Disable memory compression"
+desc = "Saves CPU cycles spent compressing RAM. Only worth it with 32 GB of RAM or more."
+risk = "moderate"
+reboot = true
+script = '''Disable-MMAgent -MemoryCompression -ErrorAction Stop; 'Memory compression disabled' '''
+undo = '''Enable-MMAgent -MemoryCompression -ErrorAction Stop; 'Memory compression enabled' '''
+check = '''(Get-MMAgent).MemoryCompression -eq $false'''
+
+[[tweak]]
+id = "mem_page_combining_off"
+cat = "memory"
+name = "Disable page combining"
+desc = "Stops Windows scanning RAM for identical pages to merge. Saves CPU on systems with plenty of memory."
+risk = "moderate"
+script = '''Disable-MMAgent -PageCombining -ErrorAction Stop; 'Page combining disabled' '''
+undo = '''Enable-MMAgent -PageCombining -ErrorAction Stop; 'Page combining enabled' '''
+check = '''(Get-MMAgent).PageCombining -eq $false'''
+
+[[tweak]]
+id = "mem_svchost_split"
+cat = "memory"
+name = "Group services by installed RAM"
+desc = "Raises SvcHostSplitThresholdInKB to your RAM size, so Windows runs far fewer svchost.exe processes."
+reboot = true
+script = '''
+$kb = [int]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1KB)
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control' -Name SvcHostSplitThresholdInKB -Value $kb -Type DWord -ErrorAction Stop
+"Threshold set to $kb KB"
+'''
+undo = '''Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control' -Name SvcHostSplitThresholdInKB -Value 3670016 -Type DWord; 'Restored the default threshold' '''
+check = '''(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control').SvcHostSplitThresholdInKB -ge [int]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1KB) - 1024'''
+
+[[tweak]]
+id = "mem_prefetch_off"
+cat = "memory"
+name = "Disable Prefetcher on SSD systems"
+desc = "Prefetch matters little on NVMe drives. Disabling it reduces background disk writes."
+risk = "moderate"
+do = [
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters', name = "EnablePrefetcher", dword = 0, def = 3 },
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters', name = "EnableSuperfetch", dword = 0 },
+]
+
+[[tweak]]
+id = "mem_large_pages_lock"
+cat = "memory"
+name = "Don't clear the page file at shutdown"
+desc = "Ensures ClearPageFileAtShutdown is off. When on, shutdowns can take minutes."
+recommended = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', name = "ClearPageFileAtShutdown", dword = 0 } ]
+
+[[tweak]]
+id = "mem_low_disk_warning"
+cat = "memory"
+also = ["storage"]
+name = "Disable low disk space checks"
+desc = "Stops the low disk space balloon and the background scans behind it."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer', name = "NoLowDiskSpaceChecks", dword = 1 } ]
+
+# ============================================================ STORAGE
+
+[[tweak]]
+id = "st_last_access"
+cat = "storage"
+name = "Disable NTFS last-access timestamps"
+desc = "Stops NTFS writing a timestamp every time a file is read. Fewer writes and faster file scans."
+recommended = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem', name = "NtfsDisableLastAccessUpdate", dword = 0x80000001, def = 0x80000002 } ]
+
+[[tweak]]
+id = "st_8dot3"
+cat = "storage"
+name = "Disable 8.3 short filename creation"
+desc = "Stops NTFS generating legacy DOS names like PROGRA~1 for every new file, which speeds up big folders."
+risk = "moderate"
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem', name = "NtfsDisable8dot3NameCreation", dword = 1, def = 2 } ]
+
+[[tweak]]
+id = "st_trim"
+cat = "storage"
+name = "Ensure TRIM is enabled"
+desc = "Makes sure Windows sends TRIM to SSDs so write performance stays high over time."
+recommended = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem', name = "DisableDeleteNotification", dword = 0 } ]
+
+[[tweak]]
+id = "st_ntfs_memory"
+cat = "storage"
+name = "Raise NTFS paged pool memory"
+desc = "Lets NTFS cache more metadata in RAM (NtfsMemoryUsage = 2). Helps with many small files."
+risk = "moderate"
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem', name = "NtfsMemoryUsage", dword = 2 } ]
+
+[[tweak]]
+id = "st_storage_sense_off"
+cat = "storage"
+also = ["ctt"]
+name = "Disable Storage Sense"
+desc = "Stops Windows automatically deleting files from Downloads and the Recycle Bin."
+tags = ["ctt"]
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy', name = "01", dword = 0 } ]
+
+[[tweak]]
+id = "st_reserved_storage_off"
+cat = "storage"
+name = "Disable reserved storage"
+desc = "Frees the ~7 GB Windows reserves for updates. Updates may then need free space you provide."
+risk = "moderate"
+script = '''DISM /Online /Set-ReservedStorageState /State:Disabled /Quiet /NoRestart | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'DISM could not change reserved storage (it cannot change while an update is pending)' }; 'Reserved storage disabled' '''
+undo = '''DISM /Online /Set-ReservedStorageState /State:Enabled /Quiet /NoRestart | Out-Null; 'Reserved storage enabled' '''
+check = '''try { (Get-WindowsReservedStorageState -ErrorAction Stop).ReservedStorageState -eq 'Disabled' } catch { 'na' }'''
+
+[[tweak]]
+id = "st_optimize_drives"
+cat = "storage"
+kind = "action"
+name = "Optimize all drives now"
+desc = "Runs ReTrim on SSDs and defragments hard drives, using Windows' own Optimize-Volume."
+script = '''
+foreach ($v in Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' }) {
+  try { Optimize-Volume -DriveLetter $v.DriveLetter -ErrorAction Stop; "Optimized $($v.DriveLetter):" } catch { "Skipped $($v.DriveLetter): $($_.Exception.Message)" }
+}
+'''
+
+[[tweak]]
+id = "st_compact_os"
+cat = "storage"
+kind = "action"
+name = "Compact OS"
+desc = "Compresses Windows system files, freeing 2–4 GB with very little performance cost on modern CPUs."
+risk = "moderate"
+script = '''compact.exe /CompactOS:always | Select-Object -Last 3'''
+
+[[tweak]]
+id = "st_check_disk"
+cat = "storage"
+kind = "action"
+name = "Scan system drive for errors"
+desc = "Runs an online chkdsk scan of the system drive without taking it offline."
+script = '''Repair-Volume -DriveLetter $env:SystemDrive.TrimEnd(':') -Scan | Out-String'''
+
+# ============================================================ BCD
+
+[[tweak]]
+id = "bcd_dynamic_tick"
+cat = "bcd"
+name = "Disable dynamic tick"
+desc = "Keeps the system timer ticking regularly instead of coalescing ticks to save power. Smoother frame pacing on desktops."
+tags = ["gaming"]
+risk = "moderate"
+reboot = true
+do = [ { bcd = "disabledynamictick", value = "yes" } ]
+
+[[tweak]]
+id = "bcd_platform_clock"
+cat = "bcd"
+name = "Don't force HPET as the platform clock"
+desc = "Removes a forced HPET clock source, letting Windows use the faster invariant TSC."
+tags = ["gaming"]
+reboot = true
+do = [ { bcd = "useplatformclock", value = "no" } ]
+
+[[tweak]]
+id = "bcd_platform_tick"
+cat = "bcd"
+name = "Use platform tick"
+desc = "Uses the platform's hardware timer for the system tick. Some users report better consistency; test for yourself."
+risk = "advanced"
+reboot = true
+do = [ { bcd = "useplatformtick", value = "yes" } ]
+
+[[tweak]]
+id = "bcd_tsc_sync"
+cat = "bcd"
+name = "Enhanced TSC sync policy"
+desc = "Uses the enhanced TSC synchronization policy across cores."
+risk = "moderate"
+reboot = true
+do = [ { bcd = "tscsyncpolicy", value = "enhanced" } ]
+
+[[tweak]]
+id = "bcd_hypervisor_off"
+cat = "bcd"
+name = "Disable the Windows hypervisor"
+desc = "Stops Hyper-V from loading at boot. Can improve gaming latency, but breaks WSL2, Hyper-V, Windows Sandbox and VBS."
+risk = "advanced"
+reboot = true
+warn = "WSL2, Docker Desktop, Hyper-V, Windows Sandbox and Memory Integrity will stop working until you revert this."
+do = [ { bcd = "hypervisorlaunchtype", value = "off" } ]
+
+[[tweak]]
+id = "bcd_legacy_boot_menu"
+cat = "bcd"
+name = "Legacy boot menu (F8)"
+desc = "Restores the classic text boot menu so you can press F8 for Safe Mode."
+reboot = true
+do = [ { bcd = "bootmenupolicy", value = "legacy" } ]
+
+[[tweak]]
+id = "bcd_x2apic"
+cat = "bcd"
+name = "Enable x2APIC"
+desc = "Uses x2APIC interrupt mode where the CPU and firmware support it."
+risk = "advanced"
+reboot = true
+do = [ { bcd = "x2apicpolicy", value = "enable" } ]
+
+[[tweak]]
+id = "bcd_quiet_boot"
+cat = "bcd"
+name = "Quiet boot"
+desc = "Hides the Windows boot logo and spinner, which can shave a moment off boot."
+reboot = true
+do = [ { bcd = "quietboot", value = "yes" } ]
+
+[[tweak]]
+id = "bcd_backup"
+cat = "bcd"
+kind = "action"
+name = "Export a BCD backup"
+desc = "Saves the full boot configuration to Documents\\Lagless-BCD-backup.bcd. Restore it with bcdedit /import."
+script = '''$f = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Lagless-BCD-backup.bcd'; bcdedit /export $f | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'bcdedit export failed (run as administrator)' }; "Saved to $f"'''

@@ -1,0 +1,193 @@
+# Navigation, categories and presets.
+
+[[group]]
+id = "performance"
+name = "Performance"
+categories = ["cpu", "gpu", "power", "memory", "storage", "bcd"]
+
+[[group]]
+id = "hardware"
+name = "Hardware & Input"
+categories = ["kbm", "usb", "bios"]
+
+[[group]]
+id = "gaming"
+name = "Gaming"
+categories = ["fse", "directx", "animations"]
+
+[[group]]
+id = "network"
+name = "Network"
+categories = ["network", "netreset"]
+
+[[group]]
+id = "debloat"
+name = "Debloat & Privacy"
+categories = ["ctt", "apps", "services", "telemetry"]
+
+[[group]]
+id = "system"
+name = "System"
+categories = ["startup", "explorer", "updates", "cleaner"]
+
+[[category]]
+id = "cpu"
+name = "CPU"
+icon = "cpu"
+blurb = "Scheduler priority, core parking, boost behaviour and power throttling."
+
+[[category]]
+id = "gpu"
+name = "GPU"
+icon = "monitor"
+blurb = "GPU scheduling, interrupts, driver power states and vendor telemetry."
+
+[[category]]
+id = "power"
+name = "Power"
+icon = "zap"
+blurb = "Power plans, sleep, link-state power management and wake timers."
+
+[[category]]
+id = "memory"
+name = "Memory"
+icon = "memory-stick"
+blurb = "Paging, memory compression, prefetch and service host grouping."
+
+[[category]]
+id = "storage"
+name = "Storage"
+icon = "hard-drive"
+blurb = "NTFS behaviour, TRIM, reserved storage and drive optimization."
+
+[[category]]
+id = "bcd"
+name = "BCD"
+icon = "binary"
+blurb = "Boot configuration: timers, hypervisor and boot menu. Every change is backed up and reversible."
+
+[[category]]
+id = "kbm"
+name = "Keyboard & Mouse"
+icon = "mouse"
+blurb = "Raw-feeling input: no acceleration, faster key repeat, no accessibility hotkey popups."
+
+[[category]]
+id = "usb"
+name = "USB"
+icon = "usb"
+blurb = "Stop USB devices from sleeping and enable MSI mode for USB controllers."
+
+[[category]]
+id = "bios"
+name = "BIOS"
+icon = "circuit-board"
+blurb = "Firmware settings Windows cannot change. See what your PC reports and what to check in setup."
+view = "bios"
+
+[[category]]
+id = "fse"
+name = "FSE & Game"
+icon = "gamepad-2"
+blurb = "Fullscreen exclusive, Game Mode, Game DVR and multimedia scheduling for games."
+
+[[category]]
+id = "directx"
+name = "DirectX"
+icon = "layers"
+blurb = "Windowed game optimizations, shader caches and DirectX runtimes."
+
+[[category]]
+id = "animations"
+name = "Animations"
+icon = "sparkles"
+blurb = "Turn off window, menu and taskbar animations for a snappier desktop."
+
+[[category]]
+id = "network"
+name = "Network"
+icon = "wifi"
+blurb = "Latency-focused TCP settings, adapter power saving, DNS and peer-to-peer updates."
+
+[[category]]
+id = "netreset"
+name = "Network Reset"
+icon = "rotate-ccw"
+blurb = "One-click repairs: flush DNS, renew IP, reset Winsock and the TCP/IP stack."
+
+[[category]]
+id = "ctt"
+name = "CTT Debloat"
+icon = "package-x"
+blurb = "Chris Titus Tech WinUtil-style essential and advanced tweaks, built in. Or launch WinUtil itself."
+
+[[category]]
+id = "apps"
+name = "Remove Microsoft Apps"
+icon = "store"
+blurb = "Uninstall preinstalled Microsoft Store apps for every user. Reinstall any of them from the Store."
+
+[[category]]
+id = "services"
+name = "Services"
+icon = "cog"
+blurb = "Disable background services you don't use. The original startup type is restored on revert."
+
+[[category]]
+id = "telemetry"
+name = "Telemetry & Privacy"
+icon = "shield-off"
+blurb = "Diagnostic data, advertising ID, activity history, Copilot, Recall and tracking tasks."
+
+[[category]]
+id = "startup"
+name = "Startup Apps"
+icon = "rocket"
+blurb = "Choose what launches when you sign in. Same switch as Task Manager's Startup tab, so nothing is deleted."
+view = "startup"
+
+[[category]]
+id = "explorer"
+name = "Explorer & UI"
+icon = "app-window"
+blurb = "Classic context menu, taskbar clean-up, file extensions and other quality-of-life fixes."
+
+[[category]]
+id = "updates"
+name = "Updates"
+icon = "refresh-cw-off"
+blurb = "Control when Windows Update restarts, what it installs and how often feature updates arrive."
+
+[[category]]
+id = "cleaner"
+name = "Cleaner"
+icon = "trash-2"
+blurb = "Free disk space: temp files, caches, update leftovers, crash dumps and more."
+
+[[preset]]
+id = "recommended"
+name = "Recommended"
+icon = "shield-check"
+blurb = "Safe, broadly useful tweaks for any PC. A good first step."
+tags = ["recommended"]
+
+[[preset]]
+id = "gaming"
+name = "Gaming"
+icon = "gamepad-2"
+blurb = "Lower input and frame latency: FSE, scheduling, input, timers and power."
+tags = ["gaming"]
+
+[[preset]]
+id = "privacy"
+name = "Privacy"
+icon = "eye-off"
+blurb = "Cut telemetry, ads, tracking, suggestions, Copilot and Recall."
+tags = ["privacy"]
+
+[[preset]]
+id = "ctt"
+name = "CTT Essential"
+icon = "package-x"
+blurb = "The WinUtil “Essential Tweaks” set, applied natively."
+tags = ["ctt"]

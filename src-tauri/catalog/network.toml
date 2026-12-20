@@ -1,0 +1,343 @@
+# Network, Network Reset
+
+# ============================================================ NETWORK
+
+[[tweak]]
+id = "net_nagle_off"
+cat = "network"
+name = "Disable Nagle's algorithm"
+desc = "Sets TcpAckFrequency and TCPNoDelay on every connected interface so small game packets are sent immediately."
+tags = ["gaming"]
+script = '''
+$f = Join-Path $TF 'nagle.json'; $list = @()
+foreach ($k in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces') {
+  $p = Get-ItemProperty $k.PSPath
+  if ($p.DhcpIPAddress -or ($p.IPAddress -and ($p.IPAddress | Where-Object { $_ -and $_ -ne '0.0.0.0' }))) {
+    $list += [pscustomobject]@{ k = $k.PSPath; a = $p.TcpAckFrequency; d = $p.TCPNoDelay }
+    Set-ItemProperty $k.PSPath -Name TcpAckFrequency -Value 1 -Type DWord -ErrorAction Stop
+    Set-ItemProperty $k.PSPath -Name TCPNoDelay -Value 1 -Type DWord -ErrorAction Stop
+  }
+}
+if ($list.Count -eq 0) { throw 'No connected interfaces found' }
+if (-not (Test-Path $f)) { ConvertTo-Json @($list) -Compress | Set-Content $f }
+"Updated $($list.Count) interface(s)"
+'''
+undo = '''
+$f = Join-Path $TF 'nagle.json'
+if (Test-Path $f) {
+  foreach ($e in @(Get-Content $f -Raw | ConvertFrom-Json)) {
+    foreach ($pair in @(@('TcpAckFrequency', $e.a), @('TCPNoDelay', $e.d))) {
+      if ($null -eq $pair[1]) { Remove-ItemProperty $e.k -Name $pair[0] -ErrorAction SilentlyContinue } else { Set-ItemProperty $e.k -Name $pair[0] -Value $pair[1] -Type DWord }
+    }
+  }
+  Remove-Item $f -Force
+}
+'Restored Nagle settings'
+'''
+check = '''
+$found = $false
+foreach ($k in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces') {
+  $p = Get-ItemProperty $k.PSPath
+  if ($p.DhcpIPAddress -or ($p.IPAddress -and ($p.IPAddress | Where-Object { $_ -and $_ -ne '0.0.0.0' }))) {
+    $found = $true
+    if ($p.TcpAckFrequency -ne 1 -or $p.TCPNoDelay -ne 1) { return $false }
+  }
+}
+if ($found) { $true } else { 'na' }
+'''
+
+[[tweak]]
+id = "net_adapter_power"
+cat = "network"
+name = "Disable network adapter power saving"
+desc = "Stops Windows turning off the Ethernet or Wi-Fi adapter to save power, a common cause of drops after idle."
+tags = ["gaming"]
+recommended = true
+script = '''Get-NetAdapter -Physical | Disable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue; 'Adapter power saving disabled' '''
+undo = '''Get-NetAdapter -Physical | Enable-NetAdapterPowerManagement -NoRestart -ErrorAction SilentlyContinue; 'Adapter power saving enabled' '''
+check = '''
+$pm = @(Get-NetAdapter -Physical | Get-NetAdapterPowerManagement -ErrorAction SilentlyContinue)
+if ($pm.Count -eq 0) { 'na' } else { @($pm | Where-Object { $_.AllowComputerToTurnOffDevice -eq 'Enabled' }).Count -eq 0 }
+'''
+
+[[tweak]]
+id = "net_interrupt_moderation"
+cat = "network"
+name = "Disable interrupt moderation"
+desc = "The adapter raises an interrupt for every packet instead of batching them. Lower latency, slightly more CPU."
+tags = ["gaming"]
+risk = "advanced"
+script = '''TF-NicProp '*InterruptModeration' '0' '''
+undo = '''TF-NicRestore '*InterruptModeration'; 'Restored interrupt moderation' '''
+check = '''TF-NicIs '*InterruptModeration' '0' '''
+
+[[tweak]]
+id = "net_eee_off"
+cat = "network"
+name = "Disable Energy Efficient Ethernet"
+desc = "Stops the Ethernet link dropping into low-power idle between packets, which can add latency."
+tags = ["gaming"]
+risk = "moderate"
+script = '''TF-NicProp '*EEE' '0' '''
+undo = '''TF-NicRestore '*EEE'; 'Restored Energy Efficient Ethernet' '''
+check = '''TF-NicIs '*EEE' '0' '''
+
+[[tweak]]
+id = "net_flow_control_off"
+cat = "network"
+name = "Disable flow control"
+desc = "Turns off Ethernet pause frames, which can add latency spikes on busy networks."
+risk = "moderate"
+script = '''TF-NicProp '*FlowControl' '0' '''
+undo = '''TF-NicRestore '*FlowControl'; 'Restored flow control' '''
+check = '''TF-NicIs '*FlowControl' '0' '''
+
+[[tweak]]
+id = "net_lso_off"
+cat = "network"
+name = "Disable Large Send Offload"
+desc = "LSO batches outgoing data on the adapter. Turning it off can reduce latency and fix slow uploads on some drivers."
+risk = "moderate"
+script = '''Get-NetAdapter -Physical | Disable-NetAdapterLso -IPv4 -IPv6 -NoRestart -ErrorAction SilentlyContinue; 'LSO disabled' '''
+undo = '''Get-NetAdapter -Physical | Enable-NetAdapterLso -IPv4 -IPv6 -NoRestart -ErrorAction SilentlyContinue; 'LSO enabled' '''
+check = '''
+$l = @(Get-NetAdapter -Physical | Get-NetAdapterLso -ErrorAction SilentlyContinue)
+if ($l.Count -eq 0) { 'na' } else { @($l | Where-Object { $_.IPv4Enabled -or $_.IPv6Enabled }).Count -eq 0 }
+'''
+
+[[tweak]]
+id = "net_rss_on"
+cat = "network"
+name = "Enable Receive Side Scaling"
+desc = "Spreads incoming network processing across CPU cores."
+recommended = true
+script = '''netsh int tcp set global rss=enabled | Out-Null; 'RSS enabled' '''
+undo = ''''RSS left enabled (Windows default)' '''
+check = '''(Get-NetOffloadGlobalSetting).ReceiveSideScaling -eq 'Enabled' '''
+
+[[tweak]]
+id = "net_dns_cloudflare"
+cat = "network"
+name = "Use Cloudflare DNS (1.1.1.1)"
+desc = "Sets 1.1.1.1 and 1.0.0.1 on connected adapters. Fast and privacy-focused. Your previous DNS servers are restored on revert."
+risk = "moderate"
+script = '''
+$f = Join-Path $TF 'dns.json'
+$ads = @(Get-NetAdapter -Physical | Where-Object Status -eq 'Up')
+if ($ads.Count -eq 0) { throw 'No connected adapter' }
+if (-not (Test-Path $f)) { ConvertTo-Json @($ads | ForEach-Object { [pscustomobject]@{ i = $_.ifIndex; s = @((Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4).ServerAddresses) } }) -Compress -Depth 3 | Set-Content $f }
+foreach ($a in $ads) { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses '1.1.1.1', '1.0.0.1' -ErrorAction Stop }
+Clear-DnsClientCache
+'DNS set to 1.1.1.1 / 1.0.0.1'
+'''
+undo = '''
+$f = Join-Path $TF 'dns.json'
+if (Test-Path $f) {
+  foreach ($e in @(Get-Content $f -Raw | ConvertFrom-Json)) {
+    $s = @($e.s | Where-Object { $_ })
+    if ($s.Count -gt 0) { Set-DnsClientServerAddress -InterfaceIndex $e.i -ServerAddresses $s -ErrorAction SilentlyContinue }
+    else { Set-DnsClientServerAddress -InterfaceIndex $e.i -ResetServerAddresses -ErrorAction SilentlyContinue }
+  }
+  Remove-Item $f -Force
+} else { Get-NetAdapter -Physical | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses -ErrorAction SilentlyContinue } }
+Clear-DnsClientCache
+'Restored previous DNS servers'
+'''
+check = '''
+$ads = @(Get-NetAdapter -Physical | Where-Object Status -eq 'Up')
+if ($ads.Count -eq 0) { 'na' } else { @($ads | Where-Object { (Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4).ServerAddresses -notcontains '1.1.1.1' }).Count -eq 0 }
+'''
+
+[[tweak]]
+id = "net_prefer_ipv4"
+cat = "network"
+name = "Prefer IPv4 over IPv6"
+desc = "Keeps IPv6 working but makes Windows try IPv4 first. Microsoft's recommended alternative to disabling IPv6."
+risk = "moderate"
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters', name = "DisabledComponents", dword = 0x20 } ]
+
+[[tweak]]
+id = "net_teredo_off"
+cat = "network"
+also = ["ctt"]
+name = "Disable Teredo tunneling"
+desc = "Turns off the Teredo IPv6-over-IPv4 tunnel. Can improve NAT behaviour, but some Xbox Live features use Teredo."
+risk = "moderate"
+script = '''netsh interface teredo set state disabled | Out-Null; 'Teredo disabled' '''
+undo = '''netsh interface teredo set state type=default | Out-Null; 'Teredo restored' '''
+check = '''(Get-NetTeredoConfiguration).Type -eq 'Disabled' '''
+
+[[tweak]]
+id = "net_delivery_opt_p2p"
+cat = "network"
+also = ["updates"]
+name = "Disable peer-to-peer update sharing"
+desc = "Windows Update downloads only from Microsoft instead of uploading updates to other PCs over your connection."
+tags = ["privacy"]
+recommended = true
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization', name = "DODownloadMode", dword = 0 } ]
+
+[[tweak]]
+id = "net_qos_reserve"
+cat = "network"
+name = "Remove QoS bandwidth reservation"
+desc = "Sets the QoS Packet Scheduler bandwidth limit to 0% so no bandwidth is held back."
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Psched', name = "NonBestEffortLimit", dword = 0 } ]
+
+[[tweak]]
+id = "net_llmnr_off"
+cat = "network"
+also = ["telemetry"]
+name = "Disable LLMNR"
+desc = "Turns off Link-Local Multicast Name Resolution, a legacy protocol attackers abuse to capture password hashes."
+tags = ["privacy"]
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient', name = "EnableMulticast", dword = 0 } ]
+
+[[tweak]]
+id = "net_tcp_ports"
+cat = "network"
+name = "More ephemeral ports, faster reuse"
+desc = "Raises MaxUserPort to 65534 and lowers TcpTimedWaitDelay to 30 s. Helps with many simultaneous connections."
+risk = "moderate"
+reboot = true
+do = [
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters', name = "MaxUserPort", dword = 65534 },
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters', name = "TcpTimedWaitDelay", dword = 30 },
+]
+
+[[tweak]]
+id = "net_default_ttl"
+cat = "network"
+name = "Default TTL 64"
+desc = "Sets the IP time-to-live to 64, the value most other operating systems use."
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters', name = "DefaultTTL", dword = 64 } ]
+
+[[tweak]]
+id = "net_autotuning_normal"
+cat = "network"
+name = "TCP receive window auto-tuning: normal"
+desc = "Makes sure auto-tuning is at its default Normal level. Some old tweak tools disable it and cripple download speeds."
+recommended = true
+script = '''netsh int tcp set global autotuninglevel=normal | Out-Null; 'Auto-tuning set to normal' '''
+undo = ''''Auto-tuning left at normal (Windows default)' '''
+check = '''(Get-NetTCPSetting -SettingName Internet -ErrorAction SilentlyContinue).AutoTuningLevelLocal -eq 'Normal' '''
+
+[[tweak]]
+id = "net_wifi_sense_off"
+cat = "network"
+also = ["ctt"]
+name = "Disable Wi-Fi Sense"
+desc = "Stops automatic connection to suggested open hotspots and sharing hotspot reports."
+tags = ["ctt", "privacy"]
+do = [
+  { reg = 'HKLM\SOFTWARE\Microsoft\PolicyManager\default\WiFi\AllowWiFiHotSpotReporting', name = "value", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Microsoft\PolicyManager\default\WiFi\AllowAutoConnectToWiFiSenseHotspots', name = "value", dword = 0 },
+]
+
+[[tweak]]
+id = "net_ping_test"
+cat = "network"
+kind = "action"
+name = "Latency test"
+desc = "Pings Cloudflare, Google and Quad9 DNS ten times each and reports average latency and loss."
+script = '''
+foreach ($h in '1.1.1.1', '8.8.8.8', '9.9.9.9') {
+  $r = @(Test-Connection $h -Count 10 -ErrorAction SilentlyContinue)
+  $ms = if ($r.Count) { [math]::Round(($r | Measure-Object -Property ResponseTime -Average).Average, 1) } else { '–' }
+  "{0,-8}  avg {1} ms   loss {2}%" -f $h, $ms, ((10 - $r.Count) * 10)
+}
+'''
+
+# ============================================================ NETWORK RESET
+
+[[tweak]]
+id = "nr_flush_dns"
+cat = "netreset"
+kind = "action"
+name = "Flush DNS cache"
+desc = "Clears cached DNS lookups. Fixes sites that moved servers or stale “site can't be reached” errors."
+script = '''ipconfig /flushdns | Select-Object -Last 1'''
+
+[[tweak]]
+id = "nr_renew_ip"
+cat = "netreset"
+kind = "action"
+name = "Release and renew IP address"
+desc = "Requests a fresh IP address from your router. Your connection drops for a few seconds."
+risk = "moderate"
+script = '''ipconfig /release | Out-Null; ipconfig /renew | Out-Null; (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.PrefixOrigin -eq 'Dhcp' } | ForEach-Object { "$($_.InterfaceAlias): $($_.IPAddress)" }) -join "`n"'''
+
+[[tweak]]
+id = "nr_winsock"
+cat = "netreset"
+kind = "action"
+name = "Reset Winsock catalog"
+desc = "Removes broken socket providers left by VPNs, antivirus or malware. Restart afterwards."
+risk = "moderate"
+reboot = true
+script = '''netsh winsock reset | Select-Object -First 2'''
+
+[[tweak]]
+id = "nr_tcpip"
+cat = "netreset"
+kind = "action"
+name = "Reset TCP/IP stack"
+desc = "Rewrites TCP/IP registry settings to their defaults. Also undoes any custom TCP tweaks. Restart afterwards."
+risk = "moderate"
+reboot = true
+script = '''netsh int ip reset | Out-Null; netsh int ipv6 reset | Out-Null; 'TCP/IP reset. Restart to finish.' '''
+
+[[tweak]]
+id = "nr_arp"
+cat = "netreset"
+kind = "action"
+name = "Clear ARP and NetBIOS caches"
+desc = "Clears cached hardware addresses and NetBIOS names. Helps after changing routers or IPs."
+script = '''netsh interface ip delete arpcache | Out-Null; nbtstat -R | Out-Null; 'ARP and NetBIOS caches cleared' '''
+
+[[tweak]]
+id = "nr_proxy"
+cat = "netreset"
+kind = "action"
+name = "Reset system proxy"
+desc = "Removes leftover WinHTTP and user proxy settings that can block internet access."
+script = '''netsh winhttp reset proxy | Out-Null; Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -Name ProxyEnable -Value 0; 'Proxy reset' '''
+
+[[tweak]]
+id = "nr_firewall"
+cat = "netreset"
+kind = "action"
+name = "Reset Windows Firewall"
+desc = "Restores default firewall rules. Removes every custom rule apps or you created."
+risk = "advanced"
+warn = "All custom firewall rules will be deleted. Apps may ask for network permission again."
+script = '''netsh advfirewall reset | Out-Null; 'Firewall restored to defaults' '''
+
+[[tweak]]
+id = "nr_quick_fix"
+cat = "netreset"
+kind = "action"
+name = "Quick fix (flush, renew, reset)"
+desc = "Runs DNS flush, IP renew, Winsock reset and TCP/IP reset in one go. The usual fix for “connected, no internet”. Restart afterwards."
+risk = "moderate"
+reboot = true
+script = '''
+ipconfig /flushdns | Out-Null; 'DNS flushed'
+ipconfig /release | Out-Null; ipconfig /renew | Out-Null; 'IP renewed'
+netsh winsock reset | Out-Null; 'Winsock reset'
+netsh int ip reset | Out-Null; 'TCP/IP reset'
+'Restart Windows to finish.'
+'''
+
+[[tweak]]
+id = "nr_full_reset"
+cat = "netreset"
+kind = "action"
+name = "Full network reset (reinstall adapters)"
+desc = "The same as Settings › Network reset: removes and reinstalls every network adapter and resets components. Wi-Fi passwords stay; VPN adapters need reinstalling."
+risk = "advanced"
+reboot = true
+warn = "All network adapters are removed and reinstalled at the next restart. VPN and virtual adapters may need to be set up again."
+script = '''netcfg -d | Out-Null; 'Network components reset. Restart Windows now.' '''

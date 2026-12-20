@@ -1,0 +1,54 @@
+# FPS Boost levels. Performance includes everything in Essential.
+# Levels never include Advanced tweaks or tweaks that lower security (Spectre, VBS, hypervisor,
+# Windows Update): those stay manual, one by one.
+
+[[level]]
+id = "essential"
+name = "Essential"
+tone = "green"
+tagline = "Maximum FPS without losing anything you use."
+blurb = "Game scheduling and priority, Game Mode, no background recording, raw mouse input, all cores awake, no CPU/PCIe/USB/network power saving, MSI interrupts, exclusive fullscreen, low-latency networking and less background load. The recommended level for every gaming PC."
+lose = [
+  "Higher idle power draw and temperatures (laptops lose some battery life)",
+  "Windows Update stops installing GPU and chipset drivers for you",
+]
+ids = [
+  # scheduling & CPU
+  "cpu_priority_separation", "cpu_system_responsiveness", "cpu_power_throttling", "cpu_boost_aggressive",
+  "cpu_core_parking", "cpu_min_state", "cpu_timer_resolution",
+  # power
+  "power_ultimate", "power_wake_timers_off", "power_pcie_aspm_off", "power_disk_never_sleep", "power_wireless_max",
+  # game & graphics
+  "fse_game_mode", "fse_game_dvr_off", "fse_mmcss_games", "fse_network_throttling", "fse_gamebar_controller", "fse_fso_off",
+  "dx_windowed_opt", "dx_gpu_pref_high", "gpu_hags", "gpu_msi_mode",
+  # input & USB
+  "kbm_mouse_accel_off", "kbm_sticky_keys", "kbm_key_repeat",
+  "usb_selective_suspend_off", "usb_lpm_off", "usb_device_power_off", "usb_msi_mode",
+  # network
+  "net_adapter_power", "net_nagle_off", "net_eee_off", "net_ndu_off", "net_rss_on", "net_autotuning_normal", "net_delivery_opt_p2p",
+  # storage & boot
+  "st_last_access", "st_trim", "bcd_platform_clock", "bcd_dynamic_tick",
+  # background load
+  "anim_menu_delay", "anim_startup_delay", "tel_diagtrack_service", "ui_widgets_off", "upd_no_drivers", "upd_no_auto_restart",
+]
+
+[[level]]
+id = "performance"
+name = "Performance"
+tone = "red"
+tagline = "Every last frame. Turns off things you will notice."
+blurb = "Everything in Essential, plus no animations, transparency or visual effects, and background features like Game Bar, Xbox services, notifications, search indexing and SysMain switched off."
+lose = [
+  "Windows looks plain: no animations, transparency, blur, fades or shadows",
+  "Explorer shows icons instead of photo and video thumbnails",
+  "Game Bar (Win+G) captures and the Xbox app / Game Pass stop working",
+  "No pop-up notifications, and Store apps can't run in the background",
+  "Start menu and file search get slower (no indexing)",
+  "Printing and scanning stop working",
+]
+ids = [
+  "anim_minmax", "anim_taskbar", "anim_dwm_animations", "anim_transparency", "anim_listview",
+  "anim_aero_peek", "anim_snap_flyout", "anim_drag_full", "anim_logon_blur", "anim_visual_fx_perf", "ui_thumbnails_off",
+  "fse_gamebar_off", "svc_xbox", "fse_notifications_focus", "fse_background_apps",
+  "svc_wsearch", "svc_sysmain", "svc_spooler", "svc_wia",
+]

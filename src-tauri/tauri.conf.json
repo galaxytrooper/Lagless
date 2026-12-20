@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Lagless",
+  "version": "2.0.0",
+  "identifier": "dev.lagless.app",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Lagless",
+        "width": 1320,
+        "height": 860,
+        "minWidth": 1040,
+        "minHeight": 660,
+        "theme": "Dark",
+        "backgroundColor": "#0B1220",
+        "center": true,
+        "label": "main",
+        "decorations": false,
+        "shadow": true,
+        "transparent": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
+  }
+}

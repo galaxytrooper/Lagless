@@ -1,0 +1,280 @@
+# FSE & Game, DirectX, Animations
+
+# ============================================================ FSE & GAME
+
+[[tweak]]
+id = "fse_fso_off"
+cat = "fse"
+also = ["ctt"]
+name = "Disable Fullscreen Optimizations (force FSE)"
+desc = "Games that request exclusive fullscreen get true FSE instead of Windows' borderless “optimized” mode, for lower input latency."
+tags = ["gaming"]
+do = [
+  { reg = 'HKCU\System\GameConfigStore', name = "GameDVR_FSEBehaviorMode", dword = 2 },
+  { reg = 'HKCU\System\GameConfigStore', name = "GameDVR_HonorUserFSEBehaviorMode", dword = 1 },
+  { reg = 'HKCU\System\GameConfigStore', name = "GameDVR_FSEBehavior", dword = 2 },
+  { reg = 'HKCU\System\GameConfigStore', name = "GameDVR_DXGIHonorFSEWindowsCompatible", dword = 1 },
+  { reg = 'HKCU\System\GameConfigStore', name = "GameDVR_EFSEFeatureFlags", dword = 0 },
+]
+
+[[tweak]]
+id = "fse_game_dvr_off"
+cat = "fse"
+also = ["ctt"]
+name = "Disable Game DVR background recording"
+desc = "Stops Xbox Game Bar from constantly recording gameplay in the background, which costs FPS."
+tags = ["gaming", "ctt"]
+recommended = true
+do = [
+  { reg = 'HKCU\System\GameConfigStore', name = "GameDVR_Enabled", dword = 0, def = 1 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR', name = "AppCaptureEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR', name = "AllowGameDVR", dword = 0 },
+]
+
+[[tweak]]
+id = "fse_game_mode"
+cat = "fse"
+name = "Enable Game Mode"
+desc = "Windows prioritizes the game and pauses Windows Update driver installs and notifications while you play."
+tags = ["gaming"]
+recommended = true
+do = [
+  { reg = 'HKCU\Software\Microsoft\GameBar', name = "AutoGameModeEnabled", dword = 1 },
+  { reg = 'HKCU\Software\Microsoft\GameBar', name = "AllowAutoGameMode", dword = 1 },
+]
+
+[[tweak]]
+id = "fse_mmcss_games"
+cat = "fse"
+name = "High priority multimedia scheduling for games"
+desc = "Gives the MMCSS “Games” task GPU priority 8, CPU priority 6 and High scheduling and I/O categories."
+tags = ["gaming"]
+recommended = true
+do = [
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games', name = "GPU Priority", dword = 8 },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games', name = "Priority", dword = 6, def = 2 },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games', name = "Scheduling Category", sz = "High", def = "Medium" },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games', name = "SFIO Priority", sz = "High", def = "Normal" },
+]
+
+[[tweak]]
+id = "fse_gamebar_controller"
+cat = "fse"
+name = "Xbox button doesn't open Game Bar"
+desc = "Stops the controller's Xbox button and startup tips from opening Game Bar over your game."
+do = [
+  { reg = 'HKCU\Software\Microsoft\GameBar', name = "UseNexusForGameBarEnabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\GameBar', name = "ShowStartupPanel", dword = 0 },
+]
+
+[[tweak]]
+id = "fse_gamebar_off"
+cat = "fse"
+name = "Disable Game Bar entirely"
+desc = "Turns off the Xbox Game Bar overlay (Win+G). Some games use it for captures and Xbox party chat."
+risk = "moderate"
+tags = ["gaming"]
+do = [
+  { reg = 'HKCU\Software\Microsoft\GameBar', name = "GamebarEnabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR', name = "AppCaptureEnabled", dword = 0 },
+]
+
+[[tweak]]
+id = "fse_network_throttling"
+cat = "fse"
+also = ["network"]
+name = "Disable network throttling"
+desc = "Removes the MMCSS packet limit (NetworkThrottlingIndex) that kicks in while media is playing."
+tags = ["gaming"]
+recommended = true
+do = [ { reg = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile', name = "NetworkThrottlingIndex", dword = 0xFFFFFFFF, def = 10 } ]
+
+[[tweak]]
+id = "fse_background_apps"
+cat = "fse"
+also = ["ctt"]
+name = "Disable background apps"
+desc = "Stops Store apps from running in the background when you are not using them."
+tags = ["gaming"]
+risk = "moderate"
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications', name = "GlobalUserDisabled", dword = 1 } ]
+
+[[tweak]]
+id = "fse_notifications_focus"
+cat = "fse"
+name = "Disable notification toasts"
+desc = "No pop-up notifications over games and videos. Notifications still collect in the Notification Center."
+risk = "moderate"
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications', name = "ToastEnabled", dword = 0, def = 1 } ]
+
+# ============================================================ DIRECTX
+
+[[tweak]]
+id = "dx_windowed_opt"
+cat = "directx"
+name = "Optimizations for windowed games"
+desc = "Upgrades older DirectX 10/11 games running in a window or borderless to the flip presentation model: lower latency and VRR/Auto HDR support."
+tags = ["gaming"]
+recommended = true
+do = [ { reg = 'HKCU\Software\Microsoft\DirectX\UserGpuPreferences', name = "DirectXUserGlobalSettings", sz = "SwapEffectUpgradeEnable=1;" } ]
+
+[[tweak]]
+id = "dx_shader_cache_clean"
+cat = "directx"
+also = ["cleaner"]
+kind = "action"
+name = "Clear DirectX & driver shader caches"
+desc = "Deletes the DirectX, NVIDIA, AMD and Intel shader caches. Fixes stutter and corruption after driver updates; games rebuild shaders on first launch."
+script = '''
+$b = TF-Clear @(
+  "$env:LOCALAPPDATA\D3DSCache\*", "$env:LOCALAPPDATA\NVIDIA\DXCache\*", "$env:LOCALAPPDATA\NVIDIA\GLCache\*",
+  "$env:LOCALAPPDATA\AMD\DxCache\*", "$env:LOCALAPPDATA\AMD\DxcCache\*", "$env:LOCALAPPDATA\AMD\VkCache\*",
+  "$env:LOCALAPPDATA\Intel\ShaderCache\*", "$env:ProgramData\NVIDIA Corporation\NV_Cache\*"
+)
+TF-Freed $b
+'''
+
+[[tweak]]
+id = "dx_install_runtime"
+cat = "directx"
+kind = "action"
+name = "Install DirectX legacy runtimes"
+desc = "Installs the DirectX End-User Runtime (d3dx9, d3dx10, d3dx11, XAudio2.7) that many older games need, via winget."
+script = '''winget install --id Microsoft.DirectX -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Select-Object -Last 3'''
+
+[[tweak]]
+id = "dx_install_vcredist"
+cat = "directx"
+kind = "action"
+name = "Install Visual C++ runtimes"
+desc = "Installs the latest Visual C++ 2015–2022 runtimes (x64 and x86), which most games and tools require."
+script = '''
+foreach ($id in 'Microsoft.VCRedist.2015+.x64', 'Microsoft.VCRedist.2015+.x86') {
+  winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Select-Object -Last 1
+}
+'''
+
+[[tweak]]
+id = "dx_dxdiag"
+cat = "directx"
+kind = "action"
+name = "Open a DirectX diagnostic report"
+desc = "Runs dxdiag and opens the full text report (drivers, feature levels, display modes)."
+script = '''$f = Join-Path $env:TEMP 'lagless-dxdiag.txt'; Start-Process dxdiag -ArgumentList "/t `"$f`"" -Wait; Start-Process notepad $f; "Report saved to $f"'''
+
+[[tweak]]
+id = "dx_gpu_pref_high"
+cat = "directx"
+name = "Prefer the high-performance GPU for games"
+desc = "On laptops with two GPUs, tells Windows to use the dedicated GPU by default for DirectX apps."
+risk = "moderate"
+do = [ { reg = 'HKCU\Software\Microsoft\DirectX\UserGpuPreferences', name = "DirectXUserGlobalSettingsGpu", sz = "GpuPreference=2;" } ]
+
+# ============================================================ ANIMATIONS
+
+[[tweak]]
+id = "anim_visual_fx_perf"
+cat = "animations"
+also = ["ctt"]
+name = "Adjust for best performance"
+desc = "The classic Performance Options preset: turns off fades, slides, shadows and most animations, keeping smooth fonts and thumbnails. Takes full effect after sign-out."
+tags = ["gaming"]
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects', name = "VisualFXSetting", dword = 3, def = 0 },
+  { reg = 'HKCU\Control Panel\Desktop', name = "UserPreferencesMask", binary = "90 12 03 80 10 00 00 00", def = "9E 1E 07 80 12 00 00 00" },
+  { reg = 'HKCU\Control Panel\Desktop', name = "FontSmoothing", sz = "2" },
+]
+
+[[tweak]]
+id = "anim_minmax"
+cat = "animations"
+name = "Disable minimize & maximize animations"
+desc = "Windows snap open and closed instantly."
+tags = ["gaming"]
+recommended = true
+do = [ { reg = 'HKCU\Control Panel\Desktop\WindowMetrics', name = "MinAnimate", sz = "0", def = "1" } ]
+
+[[tweak]]
+id = "anim_taskbar"
+cat = "animations"
+name = "Disable taskbar animations"
+desc = "No sliding or bouncing taskbar buttons."
+recommended = true
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "TaskbarAnimations", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "anim_menu_delay"
+cat = "animations"
+name = "Instant menus"
+desc = "Cuts the 400 ms delay before submenus open to zero."
+recommended = true
+do = [ { reg = 'HKCU\Control Panel\Desktop', name = "MenuShowDelay", sz = "0", def = "400" } ]
+
+[[tweak]]
+id = "anim_dwm_animations"
+cat = "animations"
+name = "Disable window open & close animations"
+desc = "Uses the DWM policy that turns off zoom and fade animations when windows open, close or snap."
+tags = ["gaming"]
+do = [ { reg = 'HKCU\Software\Policies\Microsoft\Windows\DWM', name = "DisallowAnimations", dword = 1 } ]
+
+[[tweak]]
+id = "anim_transparency"
+cat = "animations"
+name = "Disable transparency effects"
+desc = "Turns off acrylic and mica blur in Start, the taskbar and settings. Saves a little GPU time."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', name = "EnableTransparency", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "anim_listview"
+cat = "animations"
+name = "Disable selection and icon shadows"
+desc = "Removes translucent selection rectangles and desktop icon label shadows."
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "ListviewAlphaSelect", dword = 0, def = 1 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "ListviewShadow", dword = 0, def = 1 },
+]
+
+[[tweak]]
+id = "anim_aero_peek"
+cat = "animations"
+name = "Disable Aero Peek"
+desc = "Hovering the show-desktop corner no longer fades every window out."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\DWM', name = "EnableAeroPeek", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "anim_drag_full"
+cat = "animations"
+name = "Show only the outline while dragging windows"
+desc = "Windows are drawn as an outline while you move them. Very old-school, but it never stutters."
+risk = "moderate"
+do = [ { reg = 'HKCU\Control Panel\Desktop', name = "DragFullWindows", sz = "0", def = "1" } ]
+
+[[tweak]]
+id = "anim_startup_delay"
+cat = "animations"
+name = "Remove startup app delay"
+desc = "Windows normally waits about 10 seconds before launching startup apps. This launches them right away."
+recommended = true
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize', name = "StartupDelayInMSec", dword = 0 } ]
+
+[[tweak]]
+id = "anim_wallpaper_quality"
+cat = "animations"
+name = "Full-quality wallpaper"
+desc = "Stops Windows recompressing your wallpaper to 85% JPEG quality."
+do = [ { reg = 'HKCU\Control Panel\Desktop', name = "JPEGImportQuality", dword = 100 } ]
+
+[[tweak]]
+id = "anim_logon_blur"
+cat = "animations"
+name = "Disable sign-in screen blur"
+desc = "Shows the lock screen image sharp on the sign-in screen instead of blurred."
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', name = "DisableAcrylicBackgroundOnLogon", dword = 1 } ]
+
+[[tweak]]
+id = "anim_snap_flyout"
+cat = "animations"
+name = "Disable snap layouts flyout"
+desc = "Hovering the maximize button no longer pops up the snap layout grid."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "EnableSnapAssistFlyout", dword = 0 } ]

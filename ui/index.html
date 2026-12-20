@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lagless</title>
+  <link rel="icon" href="favicon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"><canvas id="stars" class="stars"></canvas><span class="glow g1"></span><span class="glow g2"></span><span class="glow g3"></span><span class="ring" id="ring"></span></div>
+
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="tb-brand" data-tauri-drag-region>
+      <img src="favicon.png" alt="" width="18" height="18" data-tauri-drag-region />
+      <span data-tauri-drag-region>Lagless</span>
+    </div>
+    <div class="tb-crumb" id="crumb" data-tauri-drag-region></div>
+    <div class="tb-fill" data-tauri-drag-region></div>
+    <div class="tb-status" id="tb-status" data-tauri-drag-region></div>
+    <div class="theme-wrap">
+      <button class="tb-btn" id="theme-btn" type="button" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" title="Theme"><span class="i" data-icon="palette"></span></button>
+      <div class="theme-pop" id="theme-pop" role="menu" hidden></div>
+    </div>
+    <div class="win-ctrls">
+      <button class="win-btn" id="win-min" type="button" aria-label="Minimize" title="Minimize"><span class="i" data-icon="minus"></span></button>
+      <button class="win-btn" id="win-max" type="button" aria-label="Maximize" title="Maximize"><span class="i" data-icon="square"></span></button>
+      <button class="win-btn close" id="win-close" type="button" aria-label="Close" title="Close"><span class="i" data-icon="x"></span></button>
+    </div>
+  </header>
+
+  <div class="app">
+    <aside class="sidebar" aria-label="Main navigation">
+      <div class="brand">
+        <div class="brand-mark"><img src="favicon.png" alt="" width="30" height="30" /></div>
+        <div>
+          <div class="brand-name">Lagless</div>
+          <div class="brand-sub" id="version">Windows tweaks</div>
+        </div>
+      </div>
+      <button class="search-trigger" id="open-search" type="button">
+        <span class="i" data-icon="search"></span>
+        <span>Search tweaks</span>
+        <kbd>Ctrl K</kbd>
+      </button>
+      <nav id="nav" class="nav"></nav>
+      <div class="sidebar-foot" id="admin-pill"></div>
+    </aside>
+
+    <main class="main" id="main" tabindex="-1">
+      <div id="banners" class="banners"></div>
+      <div id="view" class="view"></div>
+    </main>
+  </div>
+
+  <section id="gate" class="gate" hidden aria-live="polite">
+    <div class="gate-sheet" id="gate-sheet"></div>
+  </section>
+
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+
+  <dialog id="dialog" class="dialog" aria-labelledby="dialog-title">
+    <form method="dialog" class="dialog-body">
+      <div class="dialog-icon" id="dialog-icon"></div>
+      <h2 id="dialog-title"></h2>
+      <div id="dialog-text" class="dialog-text"></div>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-ghost" id="dialog-cancel">Cancel</button>
+        <button value="alt" class="btn btn-secondary" id="dialog-alt" hidden></button>
+        <button value="ok" class="btn btn-primary" id="dialog-ok">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="palette" class="palette" hidden>
+    <div class="palette-backdrop" data-close></div>
+    <div class="palette-panel" role="dialog" aria-modal="true" aria-label="Search tweaks">
+      <div class="palette-input">
+        <span class="i" data-icon="search"></span>
+        <input id="palette-input" type="text" placeholder="Search 300+ tweaks, e.g. “mouse”, “telemetry”, “dns”" autocomplete="off" spellcheck="false" aria-controls="palette-results" />
+        <kbd>Esc</kbd>
+      </div>
+      <ul id="palette-results" class="palette-results" role="listbox"></ul>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

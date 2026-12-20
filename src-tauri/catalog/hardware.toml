@@ -1,0 +1,381 @@
+# GPU, Keyboard & Mouse, USB, BIOS
+
+# ============================================================ GPU
+
+[[tweak]]
+id = "gpu_hags"
+cat = "gpu"
+also = ["fse"]
+name = "Hardware-accelerated GPU scheduling"
+desc = "Lets the GPU manage its own memory scheduling. Lowers latency and is required for DLSS Frame Generation."
+tags = ["gaming"]
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers', name = "HwSchMode", dword = 2 } ]
+
+[[tweak]]
+id = "gpu_mpo_off"
+cat = "gpu"
+name = "Disable Multi-Plane Overlay (MPO)"
+desc = "Fixes black screens, flicker and stutter with multiple monitors or mixed refresh rates on many NVIDIA and AMD setups."
+risk = "moderate"
+reboot = true
+do = [ { reg = 'HKLM\SOFTWARE\Microsoft\Windows\Dwm', name = "OverlayTestMode", dword = 5 } ]
+
+[[tweak]]
+id = "gpu_tdr_delay"
+cat = "gpu"
+name = "Longer GPU timeout (TDR 10s)"
+desc = "Gives the GPU 10 seconds instead of 2 before Windows resets the driver. Avoids crashes in heavy shader compiles and renders."
+risk = "moderate"
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers', name = "TdrDelay", dword = 10 } ]
+
+[[tweak]]
+id = "gpu_msi_mode"
+cat = "gpu"
+name = "MSI mode for the GPU"
+desc = "Uses message-signaled interrupts for the graphics card, lowering interrupt latency. Original values are saved and restored on revert."
+tags = ["gaming"]
+risk = "moderate"
+reboot = true
+script = '''TF-MsiOn 'Display' '''
+undo = '''TF-MsiOff 'Display' '''
+check = '''TF-MsiIs 'Display' '''
+
+[[tweak]]
+id = "gpu_preemption_off"
+cat = "gpu"
+name = "Disable GPU preemption"
+desc = "Stops Windows from preempting GPU work mid-frame. Can lower latency in some games, but can also cause hangs."
+risk = "advanced"
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers\Scheduler', name = "EnablePreemption", dword = 0 } ]
+
+[[tweak]]
+id = "gpu_nvidia_telemetry"
+cat = "gpu"
+also = ["telemetry"]
+name = "Disable NVIDIA telemetry"
+desc = "Opts out of NVIDIA driver data collection and disables the NVIDIA telemetry container where installed."
+tags = ["privacy"]
+do = [
+  { reg = 'HKLM\SOFTWARE\NVIDIA Corporation\NvControlPanel2\Client', name = "OptInOrOutPreference", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\NVIDIA Corporation\Global\FTS', name = "EnableRID44231", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\NVIDIA Corporation\Global\FTS', name = "EnableRID64640", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\NVIDIA Corporation\Global\FTS', name = "EnableRID66610", dword = 0 },
+  { service = "NvTelemetryContainer", start = "disabled", restore = "auto" },
+]
+
+[[tweak]]
+id = "gpu_nvidia_pstate"
+cat = "gpu"
+name = "NVIDIA: lock highest performance state"
+desc = "Sets DisableDynamicPstate so the GPU stays at full clocks. Removes clock ramp-up stutter at the cost of idle power."
+risk = "advanced"
+reboot = true
+script = '''TF-GpuSet 'NVIDIA' 'DisableDynamicPstate' 1'''
+undo = '''TF-GpuDel 'NVIDIA' 'DisableDynamicPstate'; 'Removed DisableDynamicPstate' '''
+check = '''TF-GpuIs 'NVIDIA' 'DisableDynamicPstate' 1'''
+
+[[tweak]]
+id = "gpu_nvidia_hdcp"
+cat = "gpu"
+name = "NVIDIA: disable HDCP"
+desc = "Turns off HDCP handshakes, which can fix capture-card black screens and monitor reconnect delays."
+risk = "advanced"
+reboot = true
+warn = "Protected video (Netflix, Disney+, Blu-ray) may refuse to play in HD or at all."
+script = '''TF-GpuSet 'NVIDIA' 'RMHdcpKeyglobZero' 1'''
+undo = '''TF-GpuDel 'NVIDIA' 'RMHdcpKeyglobZero'; 'Removed RMHdcpKeyglobZero' '''
+check = '''TF-GpuIs 'NVIDIA' 'RMHdcpKeyglobZero' 1'''
+
+[[tweak]]
+id = "gpu_amd_ulps"
+cat = "gpu"
+name = "AMD: disable ULPS"
+desc = "Stops Ultra Low Power State on AMD Radeon cards, a common cause of black screens and multi-GPU wake-up issues."
+risk = "moderate"
+reboot = true
+script = '''TF-GpuSet 'AMD|Radeon|Advanced Micro' 'EnableUlps' 0'''
+undo = '''TF-GpuSet 'AMD|Radeon|Advanced Micro' 'EnableUlps' 1'''
+check = '''TF-GpuIs 'AMD|Radeon|Advanced Micro' 'EnableUlps' 0'''
+
+[[tweak]]
+id = "gpu_restart_driver"
+cat = "gpu"
+kind = "action"
+name = "Restart the graphics driver"
+desc = "Restarts the display adapter, which fixes many driver glitches without a reboot. Screens flicker briefly."
+risk = "moderate"
+script = '''
+foreach ($d in Get-PnpDevice -Class Display -PresentOnly) { pnputil /restart-device "$($d.InstanceId)" | Out-Null; "Restarted $($d.FriendlyName)" }
+'''
+
+# ============================================================ KEYBOARD & MOUSE
+
+[[tweak]]
+id = "kbm_mouse_accel_off"
+cat = "kbm"
+name = "Disable mouse acceleration"
+desc = "Turns off “Enhance pointer precision”, so the cursor moves the same distance for the same hand movement. Takes full effect after sign-out."
+tags = ["gaming"]
+recommended = true
+do = [
+  { reg = 'HKCU\Control Panel\Mouse', name = "MouseSpeed", sz = "0", def = "1" },
+  { reg = 'HKCU\Control Panel\Mouse', name = "MouseThreshold1", sz = "0", def = "6" },
+  { reg = 'HKCU\Control Panel\Mouse', name = "MouseThreshold2", sz = "0", def = "10" },
+]
+
+[[tweak]]
+id = "kbm_sticky_keys"
+cat = "kbm"
+also = ["fse"]
+name = "Disable Sticky, Toggle and Filter Keys hotkeys"
+desc = "No more accessibility pop-ups when you press Shift five times or hold it down mid-game."
+tags = ["gaming"]
+recommended = true
+do = [
+  { reg = 'HKCU\Control Panel\Accessibility\StickyKeys', name = "Flags", sz = "506", def = "510" },
+  { reg = 'HKCU\Control Panel\Accessibility\ToggleKeys', name = "Flags", sz = "58", def = "62" },
+  { reg = 'HKCU\Control Panel\Accessibility\Keyboard Response', name = "Flags", sz = "122", def = "126" },
+]
+
+[[tweak]]
+id = "kbm_key_repeat"
+cat = "kbm"
+name = "Fastest key repeat"
+desc = "Minimum delay before a held key repeats and the fastest repeat rate."
+do = [
+  { reg = 'HKCU\Control Panel\Keyboard', name = "KeyboardDelay", sz = "0", def = "1" },
+  { reg = 'HKCU\Control Panel\Keyboard', name = "KeyboardSpeed", sz = "31", def = "31" },
+]
+
+[[tweak]]
+id = "kbm_lang_hotkey"
+cat = "kbm"
+name = "Disable language switch hotkeys"
+desc = "Stops Alt+Shift and Ctrl+Shift from switching keyboard layout by accident in games."
+tags = ["gaming"]
+do = [
+  { reg = 'HKCU\Keyboard Layout\Toggle', name = "Hotkey", sz = "3", def = "1" },
+  { reg = 'HKCU\Keyboard Layout\Toggle', name = "Language Hotkey", sz = "3", def = "1" },
+  { reg = 'HKCU\Keyboard Layout\Toggle', name = "Layout Hotkey", sz = "3", def = "2" },
+]
+
+[[tweak]]
+id = "kbm_queue_size"
+cat = "kbm"
+name = "Smaller mouse and keyboard buffers"
+desc = "Lowers the mouclass and kbdclass data queue size from 100 to 20 entries. A popular latency tweak; set too low it can drop input."
+risk = "advanced"
+reboot = true
+do = [
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Services\mouclass\Parameters', name = "MouseDataQueueSize", dword = 20 },
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Services\kbdclass\Parameters', name = "KeyboardDataQueueSize", dword = 20 },
+]
+
+[[tweak]]
+id = "kbm_hover_time"
+cat = "kbm"
+also = ["animations"]
+name = "Instant hover tooltips"
+desc = "Reduces the mouse hover delay from 400 ms to 10 ms for tooltips and taskbar previews."
+do = [ { reg = 'HKCU\Control Panel\Mouse', name = "MouseHoverTime", sz = "10", def = "400" } ]
+
+[[tweak]]
+id = "kbm_printscreen"
+cat = "kbm"
+name = "Print Screen doesn't open Snipping Tool"
+desc = "Restores the classic Print Screen behaviour (copy to clipboard), which many capture tools expect."
+risk = "safe"
+do = [ { reg = 'HKCU\Control Panel\Keyboard', name = "PrintScreenKeyForSnippingEnabled", dword = 0 } ]
+
+[[tweak]]
+id = "kbm_typing_insights"
+cat = "kbm"
+also = ["telemetry"]
+name = "Disable typing insights"
+desc = "Stops Windows collecting typing statistics and autocorrect data."
+tags = ["privacy"]
+do = [ { reg = 'HKCU\Software\Microsoft\Input\Settings', name = "InsightsEnabled", dword = 0 } ]
+
+[[tweak]]
+id = "kbm_numlock"
+cat = "kbm"
+name = "Num Lock on at startup"
+desc = "Turns Num Lock on at the sign-in screen and for your account."
+do = [
+  { reg = 'HKU\.DEFAULT\Control Panel\Keyboard', name = "InitialKeyboardIndicators", sz = "2", def = "2147483648" },
+  { reg = 'HKCU\Control Panel\Keyboard', name = "InitialKeyboardIndicators", sz = "2", def = "0" },
+]
+
+[[tweak]]
+id = "kbm_cursor_blink"
+cat = "kbm"
+name = "Thicker text cursor"
+desc = "Makes the text caret 2 px wide so it is easier to find."
+do = [ { reg = 'HKCU\Control Panel\Desktop', name = "CaretWidth", dword = 2, def = 1 } ]
+
+# ============================================================ USB
+
+[[tweak]]
+id = "usb_selective_suspend_off"
+cat = "usb"
+name = "Disable USB selective suspend"
+desc = "Stops Windows suspending idle USB ports. Fixes mice, headsets and DACs that disconnect or wake up slowly."
+tags = ["gaming"]
+recommended = true
+script = '''TF-PwrSet '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226' 0'''
+undo = '''TF-PwrRestore '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226' 1'''
+check = '''TF-PwrIs '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226' 0'''
+
+[[tweak]]
+id = "usb_lpm_off"
+cat = "usb"
+name = "Disable USB 3 link power management"
+desc = "Keeps USB 3 links in their active state instead of U1/U2 low-power states."
+tags = ["gaming"]
+script = '''TF-PwrSet '2a737441-1930-4402-8d77-b2bebba308a3' 'd4e98f31-5ffe-4ce1-be31-1b38b384c009' 0'''
+undo = '''TF-PwrRestore '2a737441-1930-4402-8d77-b2bebba308a3' 'd4e98f31-5ffe-4ce1-be31-1b38b384c009' 2'''
+check = '''TF-PwrIs '2a737441-1930-4402-8d77-b2bebba308a3' 'd4e98f31-5ffe-4ce1-be31-1b38b384c009' 0'''
+
+[[tweak]]
+id = "usb_device_power_off"
+cat = "usb"
+name = "Don't let Windows turn off USB devices"
+desc = "Unticks “Allow the computer to turn off this device to save power” for every USB hub and input device."
+tags = ["gaming"]
+script = '''
+$f = Join-Path $TF 'usb_pm.json'
+$items = @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction Stop | Where-Object { $_.InstanceName -match '^(USB|HID)' })
+if (-not (Test-Path $f)) { ConvertTo-Json @($items | ForEach-Object { [pscustomobject]@{ n = $_.InstanceName; e = [bool]$_.Enable } }) -Compress | Set-Content $f }
+$n = 0
+foreach ($i in $items) { if ($i.Enable) { Set-CimInstance -InputObject $i -Property @{ Enable = $false } -ErrorAction SilentlyContinue; $n++ } }
+"Disabled power saving on $n device(s)"
+'''
+undo = '''
+$f = Join-Path $TF 'usb_pm.json'
+$saved = if (Test-Path $f) { @(Get-Content $f -Raw | ConvertFrom-Json) } else { @() }
+foreach ($i in @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable | Where-Object { $_.InstanceName -match '^(USB|HID)' })) {
+  $s = $saved | Where-Object n -eq $i.InstanceName | Select-Object -First 1
+  $want = if ($s) { [bool]$s.e } else { $true }
+  Set-CimInstance -InputObject $i -Property @{ Enable = $want } -ErrorAction SilentlyContinue
+}
+Remove-Item $f -Force -ErrorAction SilentlyContinue
+'Restored USB power management'
+'''
+check = '''
+$items = @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue | Where-Object { $_.InstanceName -match '^(USB|HID)' })
+if ($items.Count -eq 0) { 'na' } else { @($items | Where-Object Enable).Count -eq 0 }
+'''
+
+[[tweak]]
+id = "usb_msi_mode"
+cat = "usb"
+name = "MSI mode for USB controllers"
+desc = "Uses message-signaled interrupts for USB host controllers. Original values are saved and restored on revert."
+tags = ["gaming"]
+risk = "moderate"
+reboot = true
+script = '''TF-MsiOn 'USB' '''
+undo = '''TF-MsiOff 'USB' '''
+check = '''TF-MsiIs 'USB' '''
+
+[[tweak]]
+id = "usb_autoplay_off"
+cat = "usb"
+name = "Disable AutoPlay"
+desc = "Nothing launches automatically when you plug in a USB drive, phone or disc."
+recommended = true
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers', name = "DisableAutoplay", dword = 1, def = 0 } ]
+
+[[tweak]]
+id = "usb_autorun_off"
+cat = "usb"
+name = "Disable AutoRun on all drives"
+desc = "Blocks autorun.inf on every drive type, an old malware trick."
+recommended = true
+do = [ { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer', name = "NoDriveTypeAutoRun", dword = 255 } ]
+
+[[tweak]]
+id = "usb_reset_controllers"
+cat = "usb"
+kind = "action"
+name = "Reset USB controllers"
+desc = "Restarts every USB host controller. Fixes stuck or unrecognized devices. Your mouse and keyboard drop out for a moment."
+risk = "moderate"
+script = '''
+foreach ($d in Get-PnpDevice -Class USB -PresentOnly | Where-Object { $_.InstanceId -like 'PCI\*' }) { pnputil /restart-device "$($d.InstanceId)" | Out-Null; "Restarted $($d.FriendlyName)" }
+'''
+
+# ============================================================ BIOS (guidance only)
+
+[[tweak]]
+id = "bios_xmp"
+cat = "bios"
+kind = "info"
+name = "Enable XMP / EXPO memory profile"
+desc = "RAM runs at slow JEDEC speeds until you enable its XMP (Intel) or EXPO/DOCP (AMD) profile. Often the single biggest free performance gain. Look under Ai Tweaker, OC or Extreme Tweaker."
+
+[[tweak]]
+id = "bios_rebar"
+cat = "bios"
+kind = "info"
+name = "Enable Resizable BAR + Above 4G Decoding"
+desc = "Lets the CPU access all GPU memory at once. Worth 5–10% in many modern games. Requires UEFI boot (CSM disabled). Usually under PCI Subsystem or Advanced settings."
+
+[[tweak]]
+id = "bios_csm"
+cat = "bios"
+kind = "info"
+name = "Disable CSM (pure UEFI boot)"
+desc = "Needed for Resizable BAR, Secure Boot and faster boot. Only disable CSM if Windows is installed in UEFI mode (check Firmware above)."
+
+[[tweak]]
+id = "bios_virtualization"
+cat = "bios"
+kind = "info"
+name = "Virtualization (SVM / VT-x)"
+desc = "Keep it on if you use WSL2, Docker or Android emulators. Turning it off can reduce latency slightly if you use none of them."
+
+[[tweak]]
+id = "bios_pbo"
+cat = "bios"
+kind = "info"
+name = "Precision Boost Overdrive / Curve Optimizer"
+desc = "On Ryzen, PBO with a negative Curve Optimizer offset raises boost clocks while lowering temperatures. Test stability step by step (for example -10, then -15 all-core)."
+
+[[tweak]]
+id = "bios_cstates"
+cat = "bios"
+kind = "info"
+name = "C-States and power saving"
+desc = "Disabling Global C-State Control (AMD) or C-States (Intel) can lower latency for competitive gaming, at the cost of idle power and heat. Leave it on for laptops and quiet PCs."
+
+[[tweak]]
+id = "bios_fan_curve"
+cat = "bios"
+kind = "info"
+name = "Tune fan curves"
+desc = "Set a CPU fan curve based on CPU temperature with a gentle ramp, so boost clocks hold longer without constant fan noise."
+
+[[tweak]]
+id = "bios_update"
+cat = "bios"
+kind = "info"
+name = "Update your BIOS"
+desc = "Firmware updates fix memory compatibility, security issues and CPU microcode bugs. Download only from your motherboard maker's website and never interrupt the flash."
+
+[[tweak]]
+id = "bios_tpm_secureboot"
+cat = "bios"
+kind = "info"
+name = "TPM 2.0 and Secure Boot"
+desc = "Windows 11 and some anti-cheat systems (Vanguard, FACEIT) require TPM 2.0 (fTPM/PTT) and Secure Boot. Check their status above."
+
+[[tweak]]
+id = "bios_spread_spectrum"
+cat = "bios"
+kind = "info"
+name = "Spread spectrum and ErP"
+desc = "Disabling Spread Spectrum keeps clocks steady when overclocking. ErP Ready lowers standby power but disables USB charging and wake-on-LAN while off."

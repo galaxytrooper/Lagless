@@ -1,0 +1,787 @@
+# CTT Debloat, Remove Microsoft Apps, Services
+
+# ============================================================ CTT DEBLOAT
+
+[[tweak]]
+id = "ctt_launch_winutil"
+cat = "ctt"
+kind = "action"
+name = "Launch Chris Titus Tech WinUtil"
+desc = "Opens the official WinUtil in an elevated PowerShell window (irm christitus.com/win | iex) for its installer, tweaks and update tools."
+risk = "moderate"
+warn = "This downloads and runs the latest WinUtil script from christitus.com. It is a third-party tool, outside Lagless's backups."
+script = '''Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -Command "irm https://christitus.com/win | iex"'; 'WinUtil is starting in a new window' '''
+
+[[tweak]]
+id = "ctt_folder_discovery"
+cat = "ctt"
+also = ["explorer"]
+name = "Disable Explorer automatic folder type discovery"
+desc = "Stops Explorer guessing a folder's type (Pictures, Music...) and re-sorting it, which makes big folders open much faster."
+tags = ["ctt"]
+recommended = true
+do = [ { reg = 'HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags\AllFolders\Shell', name = "FolderType", sz = "NotSpecified" } ]
+
+[[tweak]]
+id = "ctt_services_manual"
+cat = "ctt"
+also = ["services"]
+name = "Set rarely used services to manual / disabled"
+desc = "WinUtil's service list: services you rarely need start on demand instead of at boot, and a few obsolete ones are disabled. Every original startup type is backed up."
+tags = ["ctt"]
+risk = "moderate"
+do = [
+  { service = "AJRouter", start = "disabled", restore = "manual" },
+  { service = "AppVClient", start = "disabled", restore = "disabled" },
+  { service = "AssignedAccessManagerSvc", start = "disabled", restore = "manual" },
+  { service = "DialogBlockingService", start = "disabled", restore = "disabled" },
+  { service = "RemoteAccess", start = "disabled", restore = "disabled" },
+  { service = "shpamsvc", start = "disabled", restore = "disabled" },
+  { service = "tzautoupdate", start = "disabled", restore = "disabled" },
+  { service = "UevAgentService", start = "disabled", restore = "disabled" },
+  { service = "MapsBroker", start = "manual", restore = "auto" },
+  { service = "TrkWks", start = "manual", restore = "auto" },
+  { service = "iphlpsvc", start = "manual", restore = "auto" },
+  { service = "PcaSvc", start = "manual", restore = "auto" },
+  { service = "CDPSvc", start = "manual", restore = "auto" },
+  { service = "edgeupdate", start = "manual", restore = "auto" },
+  { service = "WerSvc", start = "manual", restore = "manual" },
+  { service = "lfsvc", start = "manual", restore = "manual" },
+  { service = "RetailDemo", start = "manual", restore = "manual" },
+  { service = "Fax", start = "manual", restore = "manual" },
+  { service = "WMPNetworkSvc", start = "manual", restore = "manual" },
+  { service = "wisvc", start = "manual", restore = "manual" },
+]
+
+[[tweak]]
+id = "ctt_utc_time"
+cat = "ctt"
+name = "Set hardware clock to UTC (dual boot)"
+desc = "Makes Windows read the hardware clock as UTC, so the time stays correct when dual-booting Linux."
+risk = "moderate"
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation', name = "RealTimeIsUniversal", dword = 1 } ]
+
+[[tweak]]
+id = "ctt_driver_autoinstall"
+cat = "ctt"
+also = ["updates"]
+name = "Block automatic vendor software installs"
+desc = "Stops Windows downloading device apps and drivers (Razer, Logitech, OEM utilities) automatically when hardware is plugged in."
+risk = "moderate"
+do = [
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Device Metadata', name = "PreventDeviceMetadataFromNetwork", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Device Metadata', name = "PreventDeviceMetadataFromNetwork", dword = 1 },
+]
+
+[[tweak]]
+id = "ctt_disk_cleanup"
+cat = "ctt"
+also = ["cleaner"]
+kind = "action"
+name = "Run component cleanup (DISM)"
+desc = "Removes superseded Windows component versions, as WinUtil's “Run Disk Cleanup” does. Can take several minutes."
+risk = "moderate"
+script = '''Dism.exe /Online /Cleanup-Image /StartComponentCleanup /NoRestart | Select-Object -Last 2'''
+
+[[tweak]]
+id = "ctt_sfc"
+cat = "ctt"
+kind = "action"
+name = "Repair Windows files (DISM + SFC)"
+desc = "Restores the component store with DISM RestoreHealth, then runs System File Checker. Takes 5–15 minutes."
+script = '''
+Dism.exe /Online /Cleanup-Image /RestoreHealth /NoRestart | Select-Object -Last 2
+sfc.exe /scannow | Out-String | ForEach-Object { ($_ -replace "`0", '').Trim().Split("`n") | Select-Object -Last 3 }
+'''
+
+# ============================================================ REMOVE MICROSOFT APPS
+
+[[tweak]]
+id = "apps_onedrive"
+cat = "apps"
+also = ["ctt"]
+name = "Remove OneDrive"
+desc = "Uninstalls OneDrive and stops it starting with Windows. Files already in your OneDrive folder stay on this PC."
+risk = "moderate"
+warn = "Files stop syncing to the cloud. Files that are online-only (cloud icon) will no longer be available."
+script = '''
+Stop-Process -Name OneDrive -Force -ErrorAction SilentlyContinue
+winget uninstall --id Microsoft.OneDrive -e --silent --accept-source-agreements --disable-interactivity | Out-Null
+foreach ($s in "$env:SystemRoot\System32\OneDriveSetup.exe", "$env:SystemRoot\SysWOW64\OneDriveSetup.exe") { if (Test-Path $s) { Start-Process $s '/uninstall' -Wait } }
+'OneDrive removed. Files in your OneDrive folder were kept.'
+'''
+undo = '''winget install --id Microsoft.OneDrive -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Select-Object -Last 1'''
+check = '''-not (Test-Path "$env:LOCALAPPDATA\Microsoft\OneDrive\OneDrive.exe") -and -not (Test-Path "${env:ProgramFiles}\Microsoft OneDrive\OneDrive.exe") -and -not (Test-Path "${env:ProgramFiles(x86)}\Microsoft OneDrive\OneDrive.exe")'''
+
+[[tweak]]
+id = "apps_bing_news"
+cat = "apps"
+name = "Remove News"
+desc = "The Bing-powered news app and its feed."
+risk = "safe"
+store = "Microsoft News"
+do = [ { appx = ["Microsoft.BingNews"] } ]
+
+[[tweak]]
+id = "apps_bing_weather"
+cat = "apps"
+name = "Remove Weather"
+desc = "The MSN Weather app."
+risk = "safe"
+store = "MSN Weather"
+do = [ { appx = ["Microsoft.BingWeather"] } ]
+
+[[tweak]]
+id = "apps_bing_search"
+cat = "apps"
+name = "Remove Bing Search"
+desc = "The Bing Search app that adds web search to Windows."
+risk = "safe"
+store = "Bing"
+do = [ { appx = ["Microsoft.BingSearch"] } ]
+
+[[tweak]]
+id = "apps_get_help"
+cat = "apps"
+name = "Remove Get Help"
+desc = "Microsoft's support chat app."
+risk = "safe"
+store = "Get Help"
+do = [ { appx = ["Microsoft.GetHelp"] } ]
+
+[[tweak]]
+id = "apps_tips"
+cat = "apps"
+name = "Remove Tips"
+desc = "The Windows Tips app."
+risk = "safe"
+store = "Tips"
+do = [ { appx = ["Microsoft.Getstarted"] } ]
+
+[[tweak]]
+id = "apps_solitaire"
+cat = "apps"
+name = "Remove Solitaire Collection"
+desc = "Microsoft Solitaire Collection (ad-supported)."
+risk = "safe"
+store = "Solitaire Collection"
+do = [ { appx = ["Microsoft.MicrosoftSolitaireCollection"] } ]
+
+[[tweak]]
+id = "apps_office_hub"
+cat = "apps"
+name = "Remove Microsoft 365 (Office) hub"
+desc = "The Microsoft 365 launcher app. Installed Office apps are not affected."
+risk = "safe"
+store = "Microsoft 365"
+do = [ { appx = ["Microsoft.MicrosoftOfficeHub"] } ]
+
+[[tweak]]
+id = "apps_people"
+cat = "apps"
+name = "Remove People"
+desc = "The People contacts app."
+risk = "safe"
+store = "Microsoft People"
+do = [ { appx = ["Microsoft.People"] } ]
+
+[[tweak]]
+id = "apps_power_automate"
+cat = "apps"
+name = "Remove Power Automate"
+desc = "Power Automate desktop flows."
+risk = "safe"
+store = "Power Automate"
+do = [ { appx = ["Microsoft.PowerAutomateDesktop"] } ]
+
+[[tweak]]
+id = "apps_todo"
+cat = "apps"
+name = "Remove Microsoft To Do"
+desc = "The Microsoft To Do task app."
+risk = "safe"
+store = "Microsoft To Do"
+do = [ { appx = ["Microsoft.Todos"] } ]
+
+[[tweak]]
+id = "apps_alarms"
+cat = "apps"
+name = "Remove Clock"
+desc = "The Clock app (alarms, timers, focus sessions)."
+risk = "moderate"
+store = "Windows Clock"
+do = [ { appx = ["Microsoft.WindowsAlarms"] } ]
+
+[[tweak]]
+id = "apps_feedback"
+cat = "apps"
+name = "Remove Feedback Hub"
+desc = "The Feedback Hub app."
+risk = "safe"
+store = "Feedback Hub"
+do = [ { appx = ["Microsoft.WindowsFeedbackHub"] } ]
+
+[[tweak]]
+id = "apps_maps"
+cat = "apps"
+name = "Remove Maps"
+desc = "The Windows Maps app."
+risk = "safe"
+store = "Windows Maps"
+do = [ { appx = ["Microsoft.WindowsMaps"] } ]
+
+[[tweak]]
+id = "apps_sound_recorder"
+cat = "apps"
+name = "Remove Sound Recorder"
+desc = "The Sound Recorder app."
+risk = "safe"
+store = "Windows Sound Recorder"
+do = [ { appx = ["Microsoft.WindowsSoundRecorder"] } ]
+
+[[tweak]]
+id = "apps_movies"
+cat = "apps"
+name = "Remove Movies & TV"
+desc = "The Movies & TV store and player app."
+risk = "safe"
+store = "Movies and TV"
+do = [ { appx = ["Microsoft.ZuneVideo"] } ]
+
+[[tweak]]
+id = "apps_media_player"
+cat = "apps"
+name = "Remove Media Player"
+desc = "The new Media Player (Groove Music). Other players are unaffected."
+risk = "moderate"
+store = "Media Player"
+do = [ { appx = ["Microsoft.ZuneMusic"] } ]
+
+[[tweak]]
+id = "apps_clipchamp"
+cat = "apps"
+name = "Remove Clipchamp"
+desc = "The Clipchamp video editor."
+risk = "safe"
+store = "Clipchamp"
+do = [ { appx = ["Clipchamp.Clipchamp"] } ]
+
+[[tweak]]
+id = "apps_phone_link"
+cat = "apps"
+name = "Remove Phone Link"
+desc = "Phone Link (Your Phone) for Android and iPhone."
+risk = "moderate"
+store = "Phone Link"
+do = [ { appx = ["Microsoft.YourPhone"] } ]
+
+[[tweak]]
+id = "apps_quick_assist"
+cat = "apps"
+name = "Remove Quick Assist"
+desc = "Microsoft's remote help app, often abused by tech-support scammers."
+risk = "safe"
+store = "Quick Assist"
+do = [ { appx = ["MicrosoftCorporationII.QuickAssist"] } ]
+
+[[tweak]]
+id = "apps_sticky_notes"
+cat = "apps"
+name = "Remove Sticky Notes"
+desc = "The Sticky Notes app."
+risk = "safe"
+store = "Microsoft Sticky Notes"
+do = [ { appx = ["Microsoft.MicrosoftStickyNotes"] } ]
+
+[[tweak]]
+id = "apps_outlook_new"
+cat = "apps"
+name = "Remove Outlook (new)"
+desc = "The new Outlook for Windows app. Classic Outlook from Office is not affected."
+risk = "safe"
+store = "Outlook"
+do = [ { appx = ["Microsoft.OutlookForWindows"] } ]
+
+[[tweak]]
+id = "apps_mail_calendar"
+cat = "apps"
+name = "Remove Mail and Calendar"
+desc = "The legacy Mail and Calendar apps."
+risk = "safe"
+store = "Mail and Calendar"
+do = [ { appx = ["microsoft.windowscommunicationsapps"] } ]
+
+[[tweak]]
+id = "apps_cortana"
+cat = "apps"
+name = "Remove Cortana"
+desc = "The retired Cortana app."
+risk = "safe"
+store = "Cortana"
+do = [ { appx = ["Microsoft.549981C3F5F10"] } ]
+
+[[tweak]]
+id = "apps_teams"
+cat = "apps"
+name = "Remove Microsoft Teams"
+desc = "Teams (free and work or school) preinstalled by Windows."
+risk = "safe"
+store = "Microsoft Teams"
+do = [ { appx = ["MSTeams", "MicrosoftTeams"] } ]
+
+[[tweak]]
+id = "apps_devhome"
+cat = "apps"
+name = "Remove Dev Home"
+desc = "The retired Dev Home app."
+risk = "safe"
+store = "Dev Home"
+do = [ { appx = ["Microsoft.Windows.DevHome"] } ]
+
+[[tweak]]
+id = "apps_copilot"
+cat = "apps"
+name = "Remove Copilot app"
+desc = "The Copilot app and its Windows provider package."
+risk = "safe"
+store = "Copilot"
+do = [ { appx = ["Microsoft.Copilot", "Microsoft.Windows.Ai.Copilot.Provider"] } ]
+
+[[tweak]]
+id = "apps_journal"
+cat = "apps"
+name = "Remove Journal"
+desc = "The Microsoft Journal ink app."
+risk = "safe"
+store = "Microsoft Journal"
+do = [ { appx = ["Microsoft.MicrosoftJournal"] } ]
+
+[[tweak]]
+id = "apps_mixed_reality"
+cat = "apps"
+name = "Remove Mixed Reality Portal"
+desc = "The Windows Mixed Reality portal."
+risk = "safe"
+store = "Mixed Reality Portal"
+do = [ { appx = ["Microsoft.MixedReality.Portal"] } ]
+
+[[tweak]]
+id = "apps_skype"
+cat = "apps"
+name = "Remove Skype"
+desc = "The retired Skype app."
+risk = "safe"
+store = "Skype"
+do = [ { appx = ["Microsoft.SkypeApp"] } ]
+
+[[tweak]]
+id = "apps_onenote"
+cat = "apps"
+name = "Remove OneNote for Windows 10"
+desc = "The old OneNote for Windows 10 app."
+risk = "safe"
+store = "OneNote"
+do = [ { appx = ["Microsoft.Office.OneNote"] } ]
+
+[[tweak]]
+id = "apps_family"
+cat = "apps"
+name = "Remove Family Safety"
+desc = "The Microsoft Family Safety app."
+risk = "safe"
+store = "Microsoft Family Safety"
+do = [ { appx = ["MicrosoftCorporationII.MicrosoftFamily"] } ]
+
+[[tweak]]
+id = "apps_xbox_app"
+cat = "apps"
+name = "Remove Xbox app"
+desc = "The Xbox app. Needed for PC Game Pass and installing Xbox PC games."
+risk = "moderate"
+store = "Xbox"
+do = [ { appx = ["Microsoft.GamingApp"] } ]
+
+[[tweak]]
+id = "apps_xbox_gamebar"
+cat = "apps"
+name = "Remove Xbox Game Bar"
+desc = "The Game Bar overlay (Win+G), captures and its widgets."
+risk = "moderate"
+store = "Xbox Game Bar"
+do = [ { appx = ["Microsoft.XboxGamingOverlay"] } ]
+
+[[tweak]]
+id = "apps_xbox_speech"
+cat = "apps"
+name = "Remove Xbox speech-to-text overlay"
+desc = "The Xbox party chat speech-to-text overlay."
+risk = "safe"
+store = "Xbox"
+do = [ { appx = ["Microsoft.XboxSpeechToTextOverlay"] } ]
+
+[[tweak]]
+id = "apps_camera"
+cat = "apps"
+name = "Remove Camera"
+desc = "The Camera app. Video calls in other apps keep working."
+risk = "moderate"
+store = "Windows Camera"
+do = [ { appx = ["Microsoft.WindowsCamera"] } ]
+
+[[tweak]]
+id = "apps_photos"
+cat = "apps"
+name = "Remove Photos"
+desc = "The Photos app. Set another image viewer as default first."
+risk = "moderate"
+store = "Microsoft Photos"
+do = [ { appx = ["Microsoft.Windows.Photos"] } ]
+
+[[tweak]]
+id = "apps_paint3d"
+cat = "apps"
+name = "Remove Paint 3D"
+desc = "Paint 3D. Classic Paint is a separate app and is kept."
+risk = "safe"
+store = "Paint 3D"
+do = [ { appx = ["Microsoft.MSPaint"] } ]
+
+[[tweak]]
+id = "apps_3d_viewer"
+cat = "apps"
+name = "Remove 3D Viewer"
+desc = "The 3D Viewer app."
+risk = "safe"
+store = "3D Viewer"
+do = [ { appx = ["Microsoft.Microsoft3DViewer"] } ]
+
+[[tweak]]
+id = "apps_linkedin"
+cat = "apps"
+name = "Remove LinkedIn"
+desc = "The preinstalled LinkedIn app."
+risk = "safe"
+store = "LinkedIn"
+do = [ { appx = ["7EE7776C.LinkedInforWindows"] } ]
+
+[[tweak]]
+id = "apps_spotify"
+cat = "apps"
+name = "Remove Spotify (preinstalled)"
+desc = "The Spotify app some PCs ship with."
+risk = "safe"
+store = "Spotify"
+do = [ { appx = ["SpotifyAB.SpotifyMusic"] } ]
+
+[[tweak]]
+id = "apps_disney"
+cat = "apps"
+name = "Remove Disney+ (preinstalled)"
+desc = "The preinstalled Disney+ app."
+risk = "safe"
+store = "Disney+"
+do = [ { appx = ["Disney.37853FC22B2CE"] } ]
+
+[[tweak]]
+id = "apps_wallet"
+cat = "apps"
+name = "Remove Wallet"
+desc = "The Microsoft Wallet / Pay app."
+risk = "safe"
+store = "Microsoft Pay"
+do = [ { appx = ["Microsoft.Wallet"] } ]
+
+[[tweak]]
+id = "apps_game_assist"
+cat = "apps"
+name = "Remove Edge Game Assist"
+desc = "Edge's in-game browser overlay."
+risk = "safe"
+store = "Game Assist"
+do = [ { appx = ["Microsoft.Edge.GameAssist"] } ]
+
+[[tweak]]
+id = "apps_news_widgets"
+cat = "apps"
+name = "Remove Widgets platform"
+desc = "The Widgets board and its news feed. Some taskbar weather info disappears."
+risk = "moderate"
+store = "Windows Web Experience Pack"
+do = [ { appx = ["MicrosoftWindows.Client.WebExperience"] } ]
+
+# ============================================================ SERVICES
+
+[[tweak]]
+id = "svc_sysmain"
+cat = "services"
+name = "Disable SysMain (Superfetch)"
+desc = "Stops RAM preloading of frequently used apps. Useful on fast NVMe drives with high disk activity; keep it on HDD systems."
+risk = "moderate"
+do = [
+  { service = "SysMain", start = "disabled", restore = "auto" },
+]
+
+[[tweak]]
+id = "svc_wsearch"
+cat = "services"
+name = "Disable Windows Search indexing"
+desc = "Stops the indexer. Start and Explorer search still work, just slower for file contents."
+risk = "moderate"
+do = [
+  { service = "WSearch", start = "disabled", restore = "auto" },
+]
+
+[[tweak]]
+id = "svc_spooler"
+cat = "services"
+name = "Disable Print Spooler"
+desc = "Only if you never print or scan. Also closes the PrintNightmare attack surface."
+risk = "moderate"
+do = [
+  { service = "Spooler", start = "disabled", restore = "auto" },
+]
+
+[[tweak]]
+id = "svc_fax"
+cat = "services"
+name = "Disable Fax"
+desc = "The Fax service, unused on almost every PC."
+risk = "safe"
+do = [
+  { service = "Fax", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_xbox"
+cat = "services"
+name = "Disable Xbox services"
+desc = "Xbox Live auth, cloud saves, networking and accessory services. Breaks Game Pass PC games and Xbox controller firmware updates."
+risk = "moderate"
+do = [
+  { service = "XblAuthManager", start = "disabled", restore = "manual" },
+  { service = "XblGameSave", start = "disabled", restore = "manual" },
+  { service = "XboxNetApiSvc", start = "disabled", restore = "manual" },
+  { service = "XboxGipSvc", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_maps"
+cat = "services"
+name = "Disable Downloaded Maps Manager"
+desc = "Background map downloads for the Maps app."
+risk = "safe"
+do = [
+  { service = "MapsBroker", start = "disabled", restore = "auto" },
+]
+
+[[tweak]]
+id = "svc_retail_demo"
+cat = "services"
+name = "Disable Retail Demo"
+desc = "The store display demo mode service."
+risk = "safe"
+do = [
+  { service = "RetailDemo", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_geolocation"
+cat = "services"
+name = "Disable Geolocation service"
+desc = "Location for apps and automatic time zone. Weather and Maps lose location."
+risk = "moderate"
+do = [
+  { service = "lfsvc", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_phone"
+cat = "services"
+name = "Disable Phone service"
+desc = "Telephony state for Phone Link calls."
+risk = "safe"
+do = [
+  { service = "PhoneSvc", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_insider"
+cat = "services"
+name = "Disable Windows Insider service"
+desc = "Only needed for Windows Insider preview builds."
+risk = "safe"
+do = [
+  { service = "wisvc", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_hotspot"
+cat = "services"
+name = "Disable Mobile Hotspot & Internet Sharing"
+desc = "Turns off sharing this PC's connection as a hotspot."
+risk = "moderate"
+do = [
+  { service = "icssvc", start = "disabled", restore = "manual" },
+  { service = "SharedAccess", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_wmp_network"
+cat = "services"
+name = "Disable Windows Media Player network sharing"
+desc = "DLNA media sharing from the legacy Windows Media Player."
+risk = "safe"
+do = [
+  { service = "WMPNetworkSvc", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_biometric"
+cat = "services"
+name = "Disable Windows Biometric service"
+desc = "Breaks Windows Hello fingerprint and face sign-in."
+risk = "advanced"
+do = [
+  { service = "WbioSrvc", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_link_tracking"
+cat = "services"
+name = "Disable Distributed Link Tracking"
+desc = "Tracks shortcuts to files moved between NTFS volumes on a network. Rarely useful."
+risk = "safe"
+do = [
+  { service = "TrkWks", start = "disabled", restore = "auto" },
+]
+
+[[tweak]]
+id = "svc_compat_assistant"
+cat = "services"
+name = "Disable Program Compatibility Assistant"
+desc = "Stops compatibility pop-ups and automatic fixes after old apps crash."
+risk = "moderate"
+do = [
+  { service = "PcaSvc", start = "disabled", restore = "auto" },
+]
+
+[[tweak]]
+id = "svc_diag_hub"
+cat = "services"
+name = "Disable Diagnostics Hub collector"
+desc = "Used only by Visual Studio diagnostics tools."
+risk = "safe"
+do = [
+  { service = "diagnosticshub.standardcollector.service", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_diag_policy"
+cat = "services"
+name = "Disable Diagnostic Policy services"
+desc = "Problem detection behind the Windows troubleshooters."
+risk = "moderate"
+do = [
+  { service = "DPS", start = "disabled", restore = "auto" },
+  { service = "WdiServiceHost", start = "disabled", restore = "manual" },
+  { service = "WdiSystemHost", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_wallet"
+cat = "services"
+name = "Disable Wallet & NFC payments"
+desc = "Payments and NFC services for the Wallet app."
+risk = "safe"
+do = [
+  { service = "WalletService", start = "disabled", restore = "manual" },
+  { service = "SEMgrSvc", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_parental"
+cat = "services"
+name = "Disable Parental Controls"
+desc = "Family Safety enforcement. Keep it on if children use this PC."
+risk = "safe"
+do = [
+  { service = "WpcMonSvc", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_smartcard"
+cat = "services"
+name = "Disable Smart Card services"
+desc = "Only needed for smart card or YubiKey PIV sign-in."
+risk = "moderate"
+do = [
+  { service = "SCardSvr", start = "disabled", restore = "manual" },
+  { service = "ScDeviceEnum", start = "disabled", restore = "manual" },
+  { service = "SCPolicySvc", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_sensors"
+cat = "services"
+name = "Disable sensor services"
+desc = "Laptops and tablets lose auto-rotation and adaptive brightness."
+risk = "moderate"
+do = [
+  { service = "SensorService", start = "disabled", restore = "manual" },
+  { service = "SensrSvc", start = "disabled", restore = "manual" },
+  { service = "SensorDataService", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_remote_desktop"
+cat = "services"
+name = "Disable Remote Desktop host"
+desc = "You can no longer connect to this PC with Remote Desktop. Outgoing connections still work."
+risk = "moderate"
+do = [
+  { service = "TermService", start = "disabled", restore = "manual" },
+  { service = "UmRdpService", start = "disabled", restore = "manual" },
+  { service = "SessionEnv", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_offline_files"
+cat = "services"
+name = "Disable Offline Files"
+desc = "Offline copies of network share files."
+risk = "safe"
+do = [
+  { service = "CscService", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_alljoyn"
+cat = "services"
+name = "Disable AllJoyn Router"
+desc = "Legacy IoT device discovery."
+risk = "safe"
+do = [
+  { service = "AJRouter", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_remote_registry"
+cat = "services"
+name = "Ensure Remote Registry is disabled"
+desc = "Prevents remote editing of this PC's registry."
+risk = "safe"
+do = [
+  { service = "RemoteRegistry", start = "disabled", restore = "disabled" },
+]
+
+[[tweak]]
+id = "svc_edge_update"
+cat = "services"
+name = "Disable Edge update services"
+desc = "Edge stops updating itself, which also stops security fixes. Re-enable before updating Edge."
+risk = "advanced"
+do = [
+  { service = "edgeupdate", start = "disabled", restore = "auto" },
+  { service = "edgeupdatem", start = "disabled", restore = "manual" },
+]

@@ -1,0 +1,146 @@
+# Cleaner
+
+[[tweak]]
+id = "clean_quick"
+cat = "cleaner"
+kind = "action"
+name = "Quick clean (all safe cleaners)"
+desc = "Temp files, prefetch, update download cache, thumbnails, crash dumps and Delivery Optimization cache in one pass."
+script = '''
+$b = TF-Clear @("$env:TEMP\*", "$env:SystemRoot\Temp\*", "$env:SystemRoot\Prefetch\*",
+  "$env:LOCALAPPDATA\Microsoft\Windows\Explorer\thumbcache_*.db",
+  "$env:SystemRoot\Minidump\*", "$env:LOCALAPPDATA\CrashDumps\*",
+  "$env:ProgramData\Microsoft\Windows\WER\ReportArchive\*", "$env:ProgramData\Microsoft\Windows\WER\ReportQueue\*")
+Stop-Service wuauserv, bits -Force -ErrorAction SilentlyContinue
+$b += TF-Clear @("$env:SystemRoot\SoftwareDistribution\Download\*")
+Start-Service wuauserv, bits -ErrorAction SilentlyContinue
+try { Delete-DeliveryOptimizationCache -Force -ErrorAction Stop } catch {}
+TF-Freed $b
+'''
+
+[[tweak]]
+id = "clean_temp"
+cat = "cleaner"
+kind = "action"
+name = "Temporary files"
+desc = "Your user temp folder and the Windows temp folder. Files in use are skipped."
+script = '''TF-Freed (TF-Clear @("$env:TEMP\*", "$env:SystemRoot\Temp\*"))'''
+
+[[tweak]]
+id = "clean_prefetch"
+cat = "cleaner"
+kind = "action"
+name = "Prefetch files"
+desc = "Windows rebuilds these app launch traces automatically. The first launch of each app is a little slower afterwards."
+script = '''TF-Freed (TF-Clear @("$env:SystemRoot\Prefetch\*"))'''
+
+[[tweak]]
+id = "clean_update_cache"
+cat = "cleaner"
+kind = "action"
+name = "Windows Update download cache"
+desc = "Already-installed update packages in SoftwareDistribution\\Download."
+script = '''
+Stop-Service wuauserv, bits -Force -ErrorAction SilentlyContinue
+$b = TF-Clear @("$env:SystemRoot\SoftwareDistribution\Download\*")
+Start-Service wuauserv, bits -ErrorAction SilentlyContinue
+TF-Freed $b
+'''
+
+[[tweak]]
+id = "clean_delivery_opt"
+cat = "cleaner"
+kind = "action"
+name = "Delivery Optimization cache"
+desc = "Update files cached for sharing with other PCs."
+script = '''Delete-DeliveryOptimizationCache -Force -ErrorAction Stop; 'Delivery Optimization cache cleared' '''
+
+[[tweak]]
+id = "clean_recycle_bin"
+cat = "cleaner"
+kind = "action"
+name = "Empty Recycle Bin"
+desc = "Permanently deletes everything in the Recycle Bin on all drives."
+risk = "moderate"
+warn = "Files in the Recycle Bin are deleted permanently and cannot be restored."
+script = '''Clear-RecycleBin -Force -ErrorAction SilentlyContinue; 'Recycle Bin emptied' '''
+
+[[tweak]]
+id = "clean_thumbnails"
+cat = "cleaner"
+kind = "action"
+name = "Thumbnail and icon caches"
+desc = "Fixes wrong or blank thumbnails. Explorer rebuilds the cache as you browse."
+script = '''TF-Freed (TF-Clear @("$env:LOCALAPPDATA\Microsoft\Windows\Explorer\thumbcache_*.db", "$env:LOCALAPPDATA\Microsoft\Windows\Explorer\iconcache_*.db"))'''
+
+[[tweak]]
+id = "clean_crash_dumps"
+cat = "cleaner"
+kind = "action"
+name = "Crash dumps and error reports"
+desc = "Memory dumps and Windows Error Reporting archives left by crashes."
+script = '''TF-Freed (TF-Clear @("$env:SystemRoot\Minidump\*", "$env:SystemRoot\MEMORY.DMP", "$env:LOCALAPPDATA\CrashDumps\*", "$env:ProgramData\Microsoft\Windows\WER\ReportArchive\*", "$env:ProgramData\Microsoft\Windows\WER\ReportQueue\*"))'''
+
+[[tweak]]
+id = "clean_browser_cache"
+cat = "cleaner"
+kind = "action"
+name = "Browser caches"
+desc = "Cached web files for Chrome, Edge, Brave, Opera and Firefox. Logins, cookies, history and passwords are kept. Close your browsers first."
+script = '''
+TF-Freed (TF-Clear @(
+  "$env:LOCALAPPDATA\Google\Chrome\User Data\*\Cache\*", "$env:LOCALAPPDATA\Google\Chrome\User Data\*\Code Cache\*", "$env:LOCALAPPDATA\Google\Chrome\User Data\*\GPUCache\*",
+  "$env:LOCALAPPDATA\Microsoft\Edge\User Data\*\Cache\*", "$env:LOCALAPPDATA\Microsoft\Edge\User Data\*\Code Cache\*", "$env:LOCALAPPDATA\Microsoft\Edge\User Data\*\GPUCache\*",
+  "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\*\Cache\*", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\*\Code Cache\*",
+  "$env:LOCALAPPDATA\Opera Software\Opera Stable\Cache\*", "$env:LOCALAPPDATA\Mozilla\Firefox\Profiles\*\cache2\*"
+))
+'''
+
+[[tweak]]
+id = "clean_app_caches"
+cat = "cleaner"
+kind = "action"
+name = "App caches (Discord, Steam, Spotify)"
+desc = "Web and media caches for Discord, the Steam client and Spotify. Your settings, games and downloads are kept."
+script = '''
+TF-Freed (TF-Clear @(
+  "$env:APPDATA\discord\Cache\*", "$env:APPDATA\discord\Code Cache\*", "$env:APPDATA\discord\GPUCache\*",
+  "${env:ProgramFiles(x86)}\Steam\appcache\httpcache\*", "$env:LOCALAPPDATA\Steam\htmlcache\*",
+  "$env:LOCALAPPDATA\Spotify\Data\*"
+))
+'''
+
+[[tweak]]
+id = "clean_logs"
+cat = "cleaner"
+kind = "action"
+name = "Windows setup and servicing logs"
+desc = "Old CBS, DISM and setup logs that can grow to hundreds of megabytes."
+script = '''TF-Freed (TF-Clear @("$env:SystemRoot\Logs\CBS\*.log", "$env:SystemRoot\Logs\CBS\*.cab", "$env:SystemRoot\Logs\DISM\*", "$env:SystemRoot\Logs\MoSetup\*", "$env:SystemRoot\Panther\*.log"))'''
+
+[[tweak]]
+id = "clean_event_logs"
+cat = "cleaner"
+kind = "action"
+name = "Clear event logs"
+desc = "Empties every Windows event log. Useful before troubleshooting so only new events show up."
+risk = "moderate"
+script = '''$n = 0; foreach ($l in (wevtutil el)) { wevtutil cl "$l" 2>$null; if ($LASTEXITCODE -eq 0) { $n++ } }; "Cleared $n event logs"'''
+
+[[tweak]]
+id = "clean_windows_old"
+cat = "cleaner"
+kind = "action"
+name = "Remove previous Windows installation"
+desc = "Deletes C:\\Windows.old left after a feature update (often 15–30 GB)."
+risk = "advanced"
+warn = "You will no longer be able to roll back to the previous version of Windows."
+script = '''
+$p = "$env:SystemDrive\Windows.old"
+if (-not (Test-Path $p)) { 'No Windows.old folder found' } else {
+  takeown /F $p /R /A /D Y | Out-Null
+  icacls $p /grant '*S-1-5-32-544:F' /T /C /Q | Out-Null
+  Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path $p) { 'Some files could not be removed; run Disk Cleanup › Previous Windows installations' } else { 'Windows.old removed' }
+}
+'''

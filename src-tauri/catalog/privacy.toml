@@ -1,0 +1,354 @@
+# Telemetry & Privacy
+
+[[tweak]]
+id = "tel_diagnostic_data"
+cat = "telemetry"
+also = ["ctt"]
+name = "Minimize diagnostic data"
+desc = "Sets diagnostic data to the lowest level your edition allows (Security on Enterprise/Education, Required on Home/Pro) and stops the DiagTrack listener."
+tags = ["privacy", "ctt"]
+recommended = true
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection', name = "AllowTelemetry", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection', name = "AllowTelemetry", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection', name = "MaxTelemetryAllowed", dword = 0 },
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\AutoLogger-Diagtrack-Listener', name = "Start", dword = 0, def = 1 },
+]
+
+[[tweak]]
+id = "tel_diagtrack_service"
+cat = "telemetry"
+also = ["services"]
+name = "Disable Connected User Experiences and Telemetry"
+desc = "Disables the DiagTrack service and the WAP push routing service that feed Microsoft telemetry."
+tags = ["privacy", "ctt"]
+recommended = true
+do = [
+  { service = "DiagTrack", start = "disabled", restore = "auto" },
+  { service = "dmwappushservice", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "tel_advertising_id"
+cat = "telemetry"
+name = "Disable advertising ID"
+desc = "Apps can no longer use your advertising ID to show personalized ads across apps."
+tags = ["privacy"]
+recommended = true
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo', name = "Enabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo', name = "DisabledByGroupPolicy", dword = 1 },
+]
+
+[[tweak]]
+id = "tel_activity_history"
+cat = "telemetry"
+also = ["ctt"]
+name = "Disable activity history"
+desc = "Stops Windows recording and uploading the apps, files and sites you open."
+tags = ["privacy", "ctt"]
+recommended = true
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', name = "EnableActivityFeed", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', name = "PublishUserActivities", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', name = "UploadUserActivities", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_tailored"
+cat = "telemetry"
+name = "Disable tailored experiences"
+desc = "Microsoft stops using your diagnostic data for personalized tips, ads and recommendations."
+tags = ["privacy"]
+recommended = true
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Privacy', name = "TailoredExperiencesWithDiagnosticDataEnabled", dword = 0 },
+  { reg = 'HKCU\Software\Policies\Microsoft\Windows\CloudContent', name = "DisableTailoredExperiencesWithDiagnosticData", dword = 1 },
+]
+
+[[tweak]]
+id = "tel_feedback"
+cat = "telemetry"
+name = "Never ask for feedback"
+desc = "No more “How likely are you to recommend Windows?” prompts."
+tags = ["privacy"]
+recommended = true
+do = [
+  { reg = 'HKCU\Software\Microsoft\Siuf\Rules', name = "NumberOfSIUFInPeriod", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection', name = "DoNotShowFeedbackNotifications", dword = 1 },
+]
+
+[[tweak]]
+id = "tel_consumer_features"
+cat = "telemetry"
+also = ["ctt"]
+name = "Disable consumer features"
+desc = "Stops Windows silently installing promoted apps and games (like Candy Crush) and showing third-party suggestions."
+tags = ["privacy", "ctt"]
+recommended = true
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent', name = "DisableWindowsConsumerFeatures", dword = 1 } ]
+
+[[tweak]]
+id = "tel_suggestions"
+cat = "telemetry"
+name = "Disable suggestions, tips and silent app installs"
+desc = "Turns off Start suggestions, Settings suggestions, “Get even more out of Windows”, tips and pre-installed promo apps."
+tags = ["privacy"]
+recommended = true
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "SilentInstalledAppsEnabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "SystemPaneSuggestionsEnabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "SoftLandingEnabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "PreInstalledAppsEnabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "OemPreInstalledAppsEnabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "SubscribedContent-338388Enabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "SubscribedContent-338389Enabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "SubscribedContent-338393Enabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "SubscribedContent-353694Enabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "SubscribedContent-353696Enabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement', name = "ScoobeSystemSettingEnabled", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_lockscreen_spotlight"
+cat = "telemetry"
+name = "Disable lock screen ads and fun facts"
+desc = "Stops Windows Spotlight tips and promotions on the lock screen."
+tags = ["privacy"]
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "RotatingLockScreenOverlayEnabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "SubscribedContent-338387Enabled", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_bing_search"
+cat = "telemetry"
+also = ["explorer"]
+name = "Disable Bing and web results in Start search"
+desc = "Start search only finds local apps, files and settings. Typing in Start no longer sends keystrokes to Bing."
+tags = ["privacy"]
+recommended = true
+do = [
+  { reg = 'HKCU\Software\Policies\Microsoft\Windows\Explorer', name = "DisableSearchBoxSuggestions", dword = 1 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Search', name = "BingSearchEnabled", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_copilot"
+cat = "telemetry"
+also = ["ctt"]
+name = "Disable Copilot"
+desc = "Turns off Windows Copilot through policy and hides its taskbar button."
+tags = ["privacy"]
+do = [
+  { reg = 'HKCU\Software\Policies\Microsoft\Windows\WindowsCopilot', name = "TurnOffWindowsCopilot", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot', name = "TurnOffWindowsCopilot", dword = 1 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "ShowCopilotButton", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_recall"
+cat = "telemetry"
+also = ["ctt"]
+name = "Disable Recall and AI data analysis"
+desc = "Blocks Recall snapshots and on-device AI analysis of your screen activity."
+tags = ["privacy"]
+recommended = true
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', name = "DisableAIDataAnalysis", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', name = "AllowRecallEnablement", dword = 0 },
+  { reg = 'HKCU\Software\Policies\Microsoft\Windows\WindowsAI', name = "DisableAIDataAnalysis", dword = 1 },
+]
+
+[[tweak]]
+id = "tel_location"
+cat = "telemetry"
+also = ["ctt"]
+name = "Disable location access"
+desc = "Denies location access for all apps. Weather, Maps and Find My Device lose location."
+tags = ["privacy", "ctt"]
+risk = "moderate"
+do = [
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location', name = "Value", sz = "Deny", def = "Allow" },
+  { reg = 'HKLM\SYSTEM\Maps', name = "AutoUpdateEnabled", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_inking_typing"
+cat = "telemetry"
+name = "Disable inking & typing personalization"
+desc = "Stops Windows building a personal dictionary from what you type and write and sending it to Microsoft."
+tags = ["privacy"]
+do = [
+  { reg = 'HKCU\Software\Microsoft\InputPersonalization', name = "RestrictImplicitInkCollection", dword = 1 },
+  { reg = 'HKCU\Software\Microsoft\InputPersonalization', name = "RestrictImplicitTextCollection", dword = 1 },
+  { reg = 'HKCU\Software\Microsoft\InputPersonalization\TrainedDataStore', name = "HarvestContacts", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Personalization\Settings', name = "AcceptedPrivacyPolicy", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_app_launch_tracking"
+cat = "telemetry"
+name = "Disable app launch tracking"
+desc = "Windows stops tracking which apps you launch to personalize Start and search."
+tags = ["privacy"]
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "Start_TrackProgs", dword = 0 } ]
+
+[[tweak]]
+id = "tel_error_reporting"
+cat = "telemetry"
+name = "Disable Windows Error Reporting"
+desc = "Crash reports are no longer collected and sent to Microsoft."
+tags = ["privacy"]
+risk = "moderate"
+do = [
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting', name = "Disabled", dword = 1 },
+  { service = "WerSvc", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "tel_ceip"
+cat = "telemetry"
+name = "Disable Customer Experience Improvement Program"
+desc = "Opts out of CEIP and application compatibility telemetry (inventory collector and steps recorder)."
+tags = ["privacy"]
+recommended = true
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\SQMClient\Windows', name = "CEIPEnable", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\AppCompat', name = "AITEnable", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\AppCompat', name = "DisableInventory", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\AppCompat', name = "DisableUAR", dword = 1 },
+]
+
+[[tweak]]
+id = "tel_tasks"
+cat = "telemetry"
+also = ["ctt"]
+name = "Disable telemetry scheduled tasks"
+desc = "Disables the Compatibility Appraiser, CEIP consolidator, USB CEIP, disk diagnostic and feedback tasks."
+tags = ["privacy", "ctt"]
+script = '''
+TF-TasksSet @(
+  'Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser',
+  'Microsoft\Windows\Application Experience\ProgramDataUpdater',
+  'Microsoft\Windows\Autochk\Proxy',
+  'Microsoft\Windows\Customer Experience Improvement Program\Consolidator',
+  'Microsoft\Windows\Customer Experience Improvement Program\UsbCeip',
+  'Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector',
+  'Microsoft\Windows\Feedback\Siuf\DmClient',
+  'Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload',
+  'Microsoft\Windows\Windows Error Reporting\QueueReporting'
+) $false
+'Telemetry tasks disabled'
+'''
+undo = '''
+TF-TasksSet @(
+  'Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser',
+  'Microsoft\Windows\Application Experience\ProgramDataUpdater',
+  'Microsoft\Windows\Autochk\Proxy',
+  'Microsoft\Windows\Customer Experience Improvement Program\Consolidator',
+  'Microsoft\Windows\Customer Experience Improvement Program\UsbCeip',
+  'Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector',
+  'Microsoft\Windows\Feedback\Siuf\DmClient',
+  'Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload',
+  'Microsoft\Windows\Windows Error Reporting\QueueReporting'
+) $true
+'Telemetry tasks enabled'
+'''
+check = '''
+TF-TasksOff @(
+  'Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser',
+  'Microsoft\Windows\Application Experience\ProgramDataUpdater',
+  'Microsoft\Windows\Autochk\Proxy',
+  'Microsoft\Windows\Customer Experience Improvement Program\Consolidator',
+  'Microsoft\Windows\Customer Experience Improvement Program\UsbCeip',
+  'Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector',
+  'Microsoft\Windows\Feedback\Siuf\DmClient',
+  'Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload',
+  'Microsoft\Windows\Windows Error Reporting\QueueReporting'
+)
+'''
+
+[[tweak]]
+id = "tel_dev_telemetry"
+cat = "telemetry"
+also = ["ctt"]
+name = "Opt out of PowerShell & .NET CLI telemetry"
+desc = "Sets POWERSHELL_TELEMETRY_OPTOUT and DOTNET_CLI_TELEMETRY_OPTOUT for every user."
+tags = ["privacy", "ctt"]
+do = [
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', name = "POWERSHELL_TELEMETRY_OPTOUT", sz = "1" },
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', name = "DOTNET_CLI_TELEMETRY_OPTOUT", sz = "1" },
+]
+
+[[tweak]]
+id = "tel_cloud_clipboard"
+cat = "telemetry"
+name = "Disable cloud clipboard sync"
+desc = "Clipboard history stays on this PC and is never synced across devices."
+tags = ["privacy"]
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', name = "AllowCrossDeviceClipboard", dword = 0 } ]
+
+[[tweak]]
+id = "tel_online_speech"
+cat = "telemetry"
+name = "Disable online speech recognition"
+desc = "Voice typing and dictation no longer send your voice to Microsoft's cloud."
+tags = ["privacy"]
+do = [ { reg = 'HKCU\Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy', name = "HasAccepted", dword = 0 } ]
+
+[[tweak]]
+id = "tel_edge_telemetry"
+cat = "telemetry"
+also = ["ctt"]
+name = "Debloat Microsoft Edge"
+desc = "Turns off Edge telemetry, shopping assistant, rewards, collections, crypto wallet, first-run pages and sidebar recommendations through policy."
+tags = ["privacy", "ctt"]
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "DiagnosticData", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "PersonalizationReportingEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "UserFeedbackAllowed", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "EdgeShoppingAssistantEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "ShowMicrosoftRewards", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "EdgeCollectionsEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "CryptoWalletEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "HideFirstRunExperience", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "ShowRecommendationsEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "ConfigureDoNotTrack", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "EdgeEnhanceImagesEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "StartupBoostEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "BackgroundModeEnabled", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_office"
+cat = "telemetry"
+name = "Disable Microsoft Office telemetry"
+desc = "Sets Office 2016–365 policies to send no optional diagnostic data and turns off connected experiences analysis."
+tags = ["privacy"]
+do = [
+  { reg = 'HKCU\Software\Policies\Microsoft\office\16.0\common\privacy', name = "sendtelemetry", dword = 3 },
+  { reg = 'HKCU\Software\Policies\Microsoft\office\16.0\common\privacy', name = "disconnectedstate", dword = 2 },
+  { reg = 'HKCU\Software\Policies\Microsoft\office\common\clienttelemetry', name = "sendtelemetry", dword = 3 },
+  { reg = 'HKCU\Software\Policies\Microsoft\office\16.0\common', name = "qmenable", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_find_my_device"
+cat = "telemetry"
+name = "Disable Find My Device"
+desc = "Stops this PC periodically sending its location to Microsoft for Find My Device."
+tags = ["privacy"]
+risk = "moderate"
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\FindMyDevice', name = "AllowFindMyDevice", dword = 0 } ]
+
+[[tweak]]
+id = "tel_app_permissions"
+cat = "telemetry"
+name = "Deny apps access to diagnostics & account info"
+desc = "Store apps can no longer read your account info or other apps' diagnostic information."
+tags = ["privacy"]
+do = [
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userAccountInformation', name = "Value", sz = "Deny", def = "Allow" },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\appDiagnostics', name = "Value", sz = "Deny", def = "Allow" },
+]

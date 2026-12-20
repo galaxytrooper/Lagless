@@ -1,0 +1,321 @@
+# Explorer & UI, Updates
+
+# ============================================================ EXPLORER & UI
+
+[[tweak]]
+id = "ui_end_task"
+cat = "explorer"
+also = ["ctt"]
+name = "“End task” in taskbar right-click menu"
+desc = "Adds End task to taskbar app menus, so you can kill a frozen app without opening Task Manager."
+tags = ["ctt"]
+recommended = true
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings', name = "TaskbarEndTask", dword = 1 } ]
+
+[[tweak]]
+id = "ui_classic_context_menu"
+cat = "explorer"
+also = ["ctt"]
+name = "Classic right-click menu"
+desc = "Brings back the full Windows 10 context menu without “Show more options”. Restart Explorer to see it."
+recommended = true
+do = [ { reg = 'HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32', name = "", sz = "" } ]
+
+[[tweak]]
+id = "ui_file_extensions"
+cat = "explorer"
+name = "Show file extensions"
+desc = "Always show .exe, .pdf, .jpg… Also makes disguised malware like invoice.pdf.exe easy to spot."
+recommended = true
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "HideFileExt", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "ui_hidden_files"
+cat = "explorer"
+name = "Show hidden files"
+desc = "Shows hidden files and folders like AppData in Explorer."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "Hidden", dword = 1, def = 2 } ]
+
+[[tweak]]
+id = "ui_launch_this_pc"
+cat = "explorer"
+name = "Open Explorer to This PC"
+desc = "File Explorer opens on This PC with your drives, instead of Home."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "LaunchTo", dword = 1 } ]
+
+[[tweak]]
+id = "ui_compact_mode"
+cat = "explorer"
+name = "Compact Explorer view"
+desc = "Reduces the spacing between items in File Explorer so more files fit on screen."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "UseCompactMode", dword = 1 } ]
+
+[[tweak]]
+id = "ui_taskbar_left"
+cat = "explorer"
+name = "Left-align the taskbar"
+desc = "Moves the Start button and taskbar icons to the left, like Windows 10."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "TaskbarAl", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "ui_widgets_off"
+cat = "explorer"
+also = ["telemetry"]
+name = "Disable Widgets and the news feed"
+desc = "Removes the Widgets button and its MSN news feed from the taskbar through policy."
+tags = ["privacy"]
+recommended = true
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Dsh', name = "AllowNewsAndInterests", dword = 0 } ]
+
+[[tweak]]
+id = "ui_search_icon"
+cat = "explorer"
+name = "Search icon instead of search box"
+desc = "Shrinks the taskbar search box to an icon."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Search', name = "SearchboxTaskbarMode", dword = 1 } ]
+
+[[tweak]]
+id = "ui_task_view"
+cat = "explorer"
+name = "Hide Task View button"
+desc = "Removes the Task View button from the taskbar. Win+Tab still works."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "ShowTaskViewButton", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "ui_chat_button"
+cat = "explorer"
+name = "Hide Chat / Teams button"
+desc = "Removes the Microsoft Teams chat button from the taskbar."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "TaskbarMn", dword = 0 } ]
+
+[[tweak]]
+id = "ui_start_recommendations"
+cat = "explorer"
+also = ["telemetry"]
+name = "No recommendations or account nags in Start"
+desc = "Stops Start promoting apps and showing Microsoft account notifications."
+tags = ["privacy"]
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "Start_IrisRecommendations", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "Start_AccountNotifications", dword = 0 },
+]
+
+[[tweak]]
+id = "ui_sync_provider_ads"
+cat = "explorer"
+also = ["telemetry"]
+name = "No OneDrive and Microsoft 365 ads in Explorer"
+desc = "Hides sync provider notifications (OneDrive and Microsoft 365 promotions) inside File Explorer."
+tags = ["privacy"]
+recommended = true
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "ShowSyncProviderNotifications", dword = 0 } ]
+
+[[tweak]]
+id = "ui_quick_access_history"
+cat = "explorer"
+also = ["telemetry"]
+name = "Don't show recent files in Home"
+desc = "Explorer stops listing recently opened files and frequent folders."
+tags = ["privacy"]
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer', name = "ShowRecent", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer', name = "ShowFrequent", dword = 0 },
+]
+
+[[tweak]]
+id = "ui_gallery_off"
+cat = "explorer"
+also = ["ctt"]
+name = "Remove Gallery from the navigation pane"
+desc = "Hides the Gallery entry in the File Explorer sidebar."
+do = [ { reg = 'HKCU\Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}', name = "System.IsPinnedToNameSpaceTree", dword = 0 } ]
+
+[[tweak]]
+id = "ui_home_off"
+cat = "explorer"
+also = ["ctt"]
+name = "Remove Home from the navigation pane"
+desc = "Hides the Home entry in the File Explorer sidebar."
+do = [ { reg = 'HKCU\Software\Classes\CLSID\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}', name = "System.IsPinnedToNameSpaceTree", dword = 0 } ]
+
+[[tweak]]
+id = "ui_dark_mode"
+cat = "explorer"
+name = "Dark mode"
+desc = "Switches Windows and apps to the dark theme."
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', name = "AppsUseLightTheme", dword = 0, def = 1 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', name = "SystemUsesLightTheme", dword = 0, def = 1 },
+]
+
+[[tweak]]
+id = "ui_seconds_clock"
+cat = "explorer"
+name = "Show seconds in the taskbar clock"
+desc = "Adds seconds to the system tray clock."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "ShowSecondsInSystemClock", dword = 1 } ]
+
+[[tweak]]
+id = "ui_shortcut_suffix"
+cat = "explorer"
+name = "No “- Shortcut” suffix"
+desc = "New shortcuts are named after their target without the “- Shortcut” text."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\NamingTemplates', name = "ShortcutNameTemplate", sz = "%s.lnk" } ]
+
+[[tweak]]
+id = "ui_separate_process"
+cat = "explorer"
+name = "Open folder windows in a separate process"
+desc = "A crashing folder window no longer takes the taskbar and desktop down with it."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "SeparateProcess", dword = 1, def = 0 } ]
+
+[[tweak]]
+id = "ui_verbose_status"
+cat = "explorer"
+name = "Verbose startup and shutdown messages"
+desc = "Shows what Windows is doing (“Stopping services…”) instead of just “Please wait”. Great for finding slow shutdowns."
+do = [ { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', name = "VerboseStatus", dword = 1 } ]
+
+[[tweak]]
+id = "ui_bsod_details"
+cat = "explorer"
+name = "Detailed blue screen information"
+desc = "Blue screens show the stop code parameters and the driver involved."
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\CrashControl', name = "DisplayParameters", dword = 1 } ]
+
+[[tweak]]
+id = "ui_lock_screen_off"
+cat = "explorer"
+name = "Skip the lock screen"
+desc = "Go straight to the sign-in screen without swiping the lock screen away first."
+risk = "moderate"
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Personalization', name = "NoLockScreen", dword = 1 } ]
+
+[[tweak]]
+id = "ui_classic_alt_tab"
+cat = "explorer"
+name = "Classic Alt+Tab switcher"
+desc = "Uses the compact icon-based Alt+Tab from older Windows instead of large window thumbnails."
+risk = "moderate"
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer', name = "AltTabSettings", dword = 1 } ]
+
+[[tweak]]
+id = "ui_restart_explorer"
+cat = "explorer"
+kind = "action"
+name = "Restart Explorer"
+desc = "Restarts the taskbar and File Explorer so Explorer tweaks take effect without signing out."
+script = '''Stop-Process -Name explorer -Force; Start-Sleep -Milliseconds 800; if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }; 'Explorer restarted' '''
+
+[[tweak]]
+id = "ui_god_mode"
+cat = "explorer"
+kind = "action"
+name = "Create a God Mode folder"
+desc = "Adds a desktop folder listing every Control Panel setting in one place."
+script = '''$p = Join-Path ([Environment]::GetFolderPath('Desktop')) 'God Mode.{ED7BA470-8E54-465E-825C-99712043E01C}'; New-Item -ItemType Directory -Path $p -Force | Out-Null; 'God Mode folder created on your desktop' '''
+
+# ============================================================ UPDATES
+
+[[tweak]]
+id = "upd_no_auto_restart"
+cat = "updates"
+name = "No automatic restarts while signed in"
+desc = "Windows Update never reboots the PC on its own while someone is signed in. You restart when it suits you."
+recommended = true
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', name = "NoAutoRebootWithLoggedOnUsers", dword = 1 } ]
+
+[[tweak]]
+id = "upd_no_drivers"
+cat = "updates"
+name = "Don't install drivers through Windows Update"
+desc = "Stops Windows Update replacing your GPU and chipset drivers with older generic versions."
+risk = "moderate"
+tags = ["gaming"]
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate', name = "ExcludeWUDriversInQualityUpdate", dword = 1 } ]
+
+[[tweak]]
+id = "upd_security_cadence"
+cat = "updates"
+also = ["ctt"]
+name = "Security updates first (defer features 1 year)"
+desc = "WinUtil's recommended update policy: feature updates wait 365 days, security and quality updates wait 4 days."
+risk = "moderate"
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate', name = "DeferFeatureUpdates", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate', name = "DeferFeatureUpdatesPeriodInDays", dword = 365 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate', name = "DeferQualityUpdates", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate', name = "DeferQualityUpdatesPeriodInDays", dword = 4 },
+]
+
+[[tweak]]
+id = "upd_notify_only"
+cat = "updates"
+name = "Notify before downloading updates"
+desc = "Windows tells you updates are available and waits for you to start the download and install."
+risk = "moderate"
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', name = "AUOptions", dword = 2 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', name = "NoAutoUpdate", dword = 0 },
+]
+
+[[tweak]]
+id = "upd_store_auto_off"
+cat = "updates"
+name = "Disable automatic Store app updates"
+desc = "Microsoft Store apps update only when you open the Store and choose to."
+risk = "moderate"
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsStore', name = "AutoDownload", dword = 2 } ]
+
+[[tweak]]
+id = "upd_msrt_off"
+cat = "updates"
+name = "Skip the Malicious Software Removal Tool"
+desc = "Windows Update stops installing and running MSRT every month. Defender still protects you."
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\MRT', name = "DontOfferThroughWUAU", dword = 1 } ]
+
+[[tweak]]
+id = "upd_maintenance_off"
+cat = "updates"
+name = "Disable automatic maintenance"
+desc = "Stops the nightly maintenance window (defrag, diagnostics, updates) that can spike disk and CPU usage while you play."
+risk = "moderate"
+do = [ { reg = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance', name = "MaintenanceDisabled", dword = 1 } ]
+
+[[tweak]]
+id = "upd_disable_all"
+cat = "updates"
+name = "Disable Windows Update completely"
+desc = "Turns off automatic updates and the Windows Update service. Only for offline or lab machines."
+risk = "advanced"
+warn = "Your PC will stop receiving security updates. Re-enable this regularly to patch Windows."
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', name = "NoAutoUpdate", dword = 1 },
+  { service = "wuauserv", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "upd_reset_components"
+cat = "updates"
+kind = "action"
+name = "Reset Windows Update components"
+desc = "Stops update services, renames SoftwareDistribution and catroot2, and restarts them. Fixes stuck or failing updates."
+risk = "moderate"
+script = '''
+$svcs = 'wuauserv', 'bits', 'cryptsvc', 'msiserver'
+Stop-Service $svcs -Force -ErrorAction SilentlyContinue
+$stamp = Get-Date -Format 'yyyyMMddHHmmss'
+foreach ($p in "$env:SystemRoot\SoftwareDistribution", "$env:SystemRoot\System32\catroot2") {
+  if (Test-Path $p) { Rename-Item $p "$p.bak$stamp" -ErrorAction Stop; "Renamed $p" }
+}
+Start-Service $svcs -ErrorAction SilentlyContinue
+'Windows Update components reset'
+'''
+
+[[tweak]]
+id = "upd_open"
+cat = "updates"
+kind = "action"
+name = "Check for updates now"
+desc = "Opens Windows Update in Settings and starts a scan."
+script = '''Start-Process 'ms-settings:windowsupdate-action'; 'Opened Windows Update' '''

@@ -1,0 +1,3 @@
+[build]
+# The project folder path is long; MSVC link.exe fails past 260 chars, so build into a short path.
+target-dir = "C:/tfbuild"

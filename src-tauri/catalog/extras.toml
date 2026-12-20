@@ -1,0 +1,166 @@
+# Extra optimizations added in 1.1: background load, memory, network driver and Explorer.
+
+# ============================================================ GAMING
+
+[[tweak]]
+id = "fse_game_prep"
+cat = "fse"
+also = ["memory"]
+kind = "action"
+risk = "moderate"
+name = "Game prep: close background apps"
+desc = "Closes OneDrive, Teams, Widgets, Phone Link, Copilot and Xbox overlay processes that idle in the background. They start again on next sign-in or when you open them."
+script = '''
+$names = 'OneDrive','Teams','ms-teams','Widgets','WidgetService','PhoneExperienceHost','YourPhone','CrossDeviceResume','Copilot','Cortana','GameBar','GameBarFTServer','XboxPcAppFT','SkypeApp','MicrosoftEdgeUpdate'
+$closed = @()
+foreach ($n in $names) {
+  $p = @(Get-Process -Name $n -ErrorAction SilentlyContinue)
+  if ($p.Count) { $p | Stop-Process -Force -ErrorAction SilentlyContinue; $closed += $n }
+}
+if ($closed.Count) { "Closed: $($closed -join ', ')" } else { 'Nothing to close, the background is already clean' }
+'''
+
+[[tweak]]
+id = "mem_free_standby"
+cat = "memory"
+also = ["fse", "cleaner"]
+kind = "action"
+name = "Free standby memory now"
+desc = "Empties the standby list (cached files Windows keeps in RAM) and flushes modified pages. Helps on low-RAM PCs when a game stutters after long uptime. Needs administrator rights."
+script = '''
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class TFMem {
+  [DllImport("ntdll.dll")] static extern int NtSetSystemInformation(int cls, ref int info, int len);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr h, uint acc, out IntPtr tok);
+  [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool LookupPrivilegeValue(string sys, string name, out long luid);
+  [StructLayout(LayoutKind.Sequential, Pack = 4)] struct TP { public int Count; public long Luid; public int Attr; }
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool AdjustTokenPrivileges(IntPtr tok, bool all, ref TP st, int len, IntPtr p, IntPtr r);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  public static void Enable(string name) {
+    IntPtr tok;
+    if (!OpenProcessToken(GetCurrentProcess(), 0x28, out tok)) throw new Exception("Could not open the process token");
+    TP tp = new TP(); tp.Count = 1; tp.Attr = 2;
+    if (!LookupPrivilegeValue(null, name, out tp.Luid)) throw new Exception("Unknown privilege " + name);
+    AdjustTokenPrivileges(tok, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+    if (Marshal.GetLastWin32Error() != 0) throw new Exception("This needs administrator rights");
+  }
+  public static int Purge(int cmd) { return NtSetSystemInformation(80, ref cmd, 4); }
+}
+"@
+function Get-Standby {
+  try {
+    $m = Get-CimInstance Win32_PerfRawData_PerfOS_Memory -ErrorAction Stop
+    [int64]$m.StandbyCacheCoreBytes + [int64]$m.StandbyCacheNormalPriorityBytes + [int64]$m.StandbyCacheReserveBytes
+  } catch { $null }
+}
+$before = Get-Standby
+[TFMem]::Enable('SeProfileSingleProcessPrivilege')
+[void][TFMem]::Purge(3)
+$r = [TFMem]::Purge(4)
+if ($r -ne 0) { throw ('Windows refused to purge the standby list (0x{0:X8})' -f $r) }
+$after = Get-Standby
+if ($null -ne $before -and $null -ne $after) { 'Freed {0:N0} MB of standby memory' -f (($before - $after) / 1MB) } else { 'Standby memory purged' }
+'''
+
+# ============================================================ NETWORK
+
+[[tweak]]
+id = "net_ndu_off"
+cat = "network"
+also = ["memory"]
+name = "Disable Network Data Usage monitor"
+desc = "Turns off the NDU driver that counts traffic per app for Settings › Data usage. A common fix for growing non-paged memory and network DPC latency spikes. Per-app data usage stats stop updating."
+risk = "moderate"
+reboot = true
+tags = ["gaming"]
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Services\Ndu', name = "Start", dword = 4, def = 2 } ]
+
+# ============================================================ POWER / SYSTEM
+
+[[tweak]]
+id = "sys_fast_shutdown"
+cat = "power"
+also = ["explorer"]
+name = "Faster shutdown and restart"
+desc = "Windows waits 2 seconds instead of 5 for services and frozen apps before shutting down. Apps with unsaved work still ask you first."
+do = [
+  { reg = 'HKLM\SYSTEM\CurrentControlSet\Control', name = "WaitToKillServiceTimeout", sz = "2000", def = "5000" },
+  { reg = 'HKCU\Control Panel\Desktop', name = "WaitToKillAppTimeout", sz = "2000" },
+  { reg = 'HKCU\Control Panel\Desktop', name = "HungAppTimeout", sz = "2000" },
+]
+
+[[tweak]]
+id = "mem_dump_small"
+cat = "memory"
+also = ["storage"]
+name = "Small memory dumps only"
+desc = "After a blue screen Windows writes a small minidump instead of a MEMORY.DMP that can be as big as your RAM. Saves disk space; minidumps are enough for most crash analysis."
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\CrashControl', name = "CrashDumpEnabled", dword = 3, def = 7 } ]
+
+[[tweak]]
+id = "ui_thumbnails_off"
+cat = "explorer"
+also = ["animations"]
+name = "Icons instead of thumbnails"
+desc = "Explorer shows file-type icons instead of picture and video previews. Folders full of media open faster, but you can no longer see what a photo is without opening it."
+risk = "moderate"
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "IconsOnly", dword = 1, def = 0 } ]
+
+[[tweak]]
+id = "sys_remote_assistance_off"
+cat = "services"
+also = ["telemetry"]
+name = "Disable Remote Assistance"
+desc = "Stops others from being invited to view or control this PC through Windows Remote Assistance. Quick Assist and Remote Desktop are separate."
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Remote Assistance', name = "fAllowToGetHelp", dword = 0, def = 1 } ]
+
+# ============================================================ SERVICES
+
+[[tweak]]
+id = "svc_ssdp"
+cat = "services"
+name = "Disable UPnP device discovery"
+desc = "Stops SSDP Discovery and the UPnP Device Host. Some smart TVs, DLNA media servers and network printers are no longer found automatically."
+risk = "moderate"
+do = [
+  { service = "SSDPSrv", start = "disabled", restore = "manual" },
+  { service = "upnphost", start = "disabled", restore = "manual" },
+]
+
+[[tweak]]
+id = "svc_wia"
+cat = "services"
+name = "Disable Windows Image Acquisition"
+desc = "Stops the scanner service. Scanners and the Windows Scan app stop working until you turn this off."
+risk = "moderate"
+do = [ { service = "stisvc", start = "disabled", restore = "manual" } ]
+
+[[tweak]]
+id = "svc_lmhosts"
+cat = "services"
+also = ["network"]
+name = "Disable NetBIOS helper"
+desc = "Stops the TCP/IP NetBIOS Helper, which only very old network shares and devices need."
+risk = "moderate"
+do = [ { service = "lmhosts", start = "disabled", restore = "manual" } ]
+
+# ============================================================ PRIVACY
+
+[[tweak]]
+id = "tel_search_highlights"
+cat = "telemetry"
+also = ["explorer"]
+name = "Disable search highlights"
+desc = "Removes the trending searches and daily doodles that Windows Search loads from the web."
+tags = ["privacy"]
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\SearchSettings', name = "IsDynamicSearchBoxEnabled", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "tel_spotlight_all"
+cat = "telemetry"
+name = "Disable all Windows Spotlight features"
+desc = "Turns off Spotlight on the desktop, lock screen and in Settings, so Windows stops downloading wallpapers and promotions."
+tags = ["privacy"]
+do = [ { reg = 'HKCU\Software\Policies\Microsoft\Windows\CloudContent', name = "DisableWindowsSpotlightFeatures", dword = 1 } ]
