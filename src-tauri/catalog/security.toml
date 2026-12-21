@@ -1,0 +1,307 @@
+# Security: opt-in hardening switches. None of them are part of an FPS Boost level.
+# Also long paths (storage) and Modern Standby networking (power).
+
+# ============================================================ SECURITY
+
+[[tweak]]
+id = "sec_smb1_off"
+cat = "security"
+name = "Turn off SMBv1"
+desc = "Removes the old SMB 1.0 file sharing protocol that worms like WannaCry spread through. Only very old NAS boxes and XP-era PCs still need it."
+reboot = true
+script = '''
+$f = Join-Path $TF 'smb1.json'
+$k = 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters'
+$feats = @(try { Get-WindowsOptionalFeature -Online -FeatureName 'SMB1Protocol*' -ErrorAction Stop } catch { })
+if (-not (Test-Path $f)) {
+  [pscustomobject]@{
+    s = (Get-ItemProperty $k -Name SMB1 -ErrorAction SilentlyContinue).SMB1
+    f = @($feats | ForEach-Object { [pscustomobject]@{ n = $_.FeatureName; s = [string]$_.State } })
+  } | ConvertTo-Json -Compress -Depth 3 | Set-Content $f
+}
+try { Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force -ErrorAction Stop } catch { Set-ItemProperty $k -Name SMB1 -Value 0 -Type DWord -ErrorAction Stop }
+if (@($feats | Where-Object { $_.FeatureName -eq 'SMB1Protocol' -and [string]$_.State -match '^Enable' }).Count) {
+  Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction Stop | Out-Null
+  'SMBv1 removed. Restart to finish.'
+} else { 'SMBv1 server turned off (the SMBv1 feature was already removed)' }
+'''
+undo = '''
+$f = Join-Path $TF 'smb1.json'
+$k = 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters'
+if (-not (Test-Path $f)) { Remove-ItemProperty $k -Name SMB1 -ErrorAction SilentlyContinue; return 'SMBv1 server setting back to the Windows default' }
+$e = Get-Content $f -Raw | ConvertFrom-Json
+$on = @($e.f | Where-Object { $_.s -match '^Enable' } | ForEach-Object { $_.n })
+if ($on.Count) {
+  $order = @($on | Sort-Object { if ($_ -eq 'SMB1Protocol') { 0 } else { 1 } })
+  Enable-WindowsOptionalFeature -Online -FeatureName $order -NoRestart -ErrorAction Stop | Out-Null
+}
+if ($null -eq $e.s) { Remove-ItemProperty $k -Name SMB1 -ErrorAction SilentlyContinue } else { Set-ItemProperty $k -Name SMB1 -Value $e.s -Type DWord }
+Remove-Item $f -Force
+if ($on.Count) { 'SMBv1 reinstalled. Restart to finish.' } else { 'SMBv1 server setting restored' }
+'''
+check = '''
+$v = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters' -Name SMB1 -ErrorAction SilentlyContinue).SMB1
+$x = @(Get-CimInstance Win32_OptionalFeature -Filter "Name='SMB1Protocol'" -ErrorAction SilentlyContinue)
+($null -eq $v -or $v -eq 0) -and @($x | Where-Object { $_.InstallState -eq 1 }).Count -eq 0
+'''
+
+[[tweak]]
+id = "sec_wsh_off"
+cat = "security"
+name = "Disable Windows Script Host"
+desc = "Double-clicked .vbs, .js and .wsf scripts no longer run, the usual payload in fake cheats and free-skin downloads. Some old installers, RGB tools and Windows' own slmgr script stop working until you turn this off."
+risk = "moderate"
+do = [
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows Script Host\Settings', name = "Enabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows Script Host\Settings', name = "IgnoreUserSettings", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows Script Host\Settings', name = "Enabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows Script Host\Settings', name = "IgnoreUserSettings", dword = 1 },
+]
+
+[[tweak]]
+id = "sec_pua_block"
+cat = "security"
+name = "Block potentially unwanted apps"
+desc = "Microsoft Defender blocks adware, bundled toolbars and hidden crypto miners that often ride along with free game tools and mod installers. Same switch as in Windows Security."
+recommended = true
+script = '''
+try { $s = Get-MpComputerStatus -ErrorAction Stop } catch { throw 'Microsoft Defender is not running on this PC' }
+if (-not $s.AMServiceEnabled) { throw 'Microsoft Defender is not your active antivirus' }
+$f = Join-Path $TF 'defender_pua.json'
+if (-not (Test-Path $f)) { [pscustomobject]@{ p = [int](Get-MpPreference -ErrorAction Stop).PUAProtection } | ConvertTo-Json -Compress | Set-Content $f }
+Set-MpPreference -PUAProtection Enabled -ErrorAction Stop
+'Potentially unwanted app blocking is on'
+'''
+undo = '''
+$f = Join-Path $TF 'defender_pua.json'
+try { $null = Get-MpComputerStatus -ErrorAction Stop } catch { return 'Microsoft Defender is not running, nothing to restore' }
+$p = 0
+if (Test-Path $f) { $p = [int](Get-Content $f -Raw | ConvertFrom-Json).p }
+Set-MpPreference -PUAProtection $p -ErrorAction Stop
+Remove-Item $f -Force -ErrorAction SilentlyContinue
+'Restored potentially unwanted app blocking'
+'''
+check = '''
+try { $s = Get-MpComputerStatus -ErrorAction Stop; $p = Get-MpPreference -ErrorAction Stop } catch { return 'na' }
+if (-not $s.AMServiceEnabled) { 'na' } else { $p.PUAProtection -eq 1 }
+'''
+
+[[tweak]]
+id = "sec_defender_scan_gentle"
+cat = "security"
+name = "Gentler Defender scheduled scans"
+desc = "Scheduled Defender scans run at low CPU priority and aim for about 20% CPU instead of 50%, so a scan that starts mid-game costs fewer frames. Scans take a little longer; real-time protection is unchanged."
+tags = ["gaming"]
+script = '''
+try { $s = Get-MpComputerStatus -ErrorAction Stop } catch { throw 'Microsoft Defender is not running on this PC' }
+if (-not $s.AMServiceEnabled) { throw 'Microsoft Defender is not your active antivirus' }
+$f = Join-Path $TF 'defender_scan.json'
+if (-not (Test-Path $f)) {
+  $p = Get-MpPreference -ErrorAction Stop
+  [pscustomobject]@{ c = [int]$p.ScanAvgCPULoadFactor; l = [bool]$p.EnableLowCpuPriority } | ConvertTo-Json -Compress | Set-Content $f
+}
+Set-MpPreference -ScanAvgCPULoadFactor 20 -EnableLowCpuPriority $true -ErrorAction Stop
+'Scheduled scans now run at low priority, about 20% CPU'
+'''
+undo = '''
+$f = Join-Path $TF 'defender_scan.json'
+try { $null = Get-MpComputerStatus -ErrorAction Stop } catch { return 'Microsoft Defender is not running, nothing to restore' }
+$c = 50; $l = $false
+if (Test-Path $f) {
+  $e = Get-Content $f -Raw | ConvertFrom-Json
+  if ($e.c -ge 5) { $c = [int]$e.c }
+  $l = [bool]$e.l
+}
+Set-MpPreference -ScanAvgCPULoadFactor $c -EnableLowCpuPriority $l -ErrorAction Stop
+Remove-Item $f -Force -ErrorAction SilentlyContinue
+"Restored scan CPU target to $c%"
+'''
+check = '''
+try { $s = Get-MpComputerStatus -ErrorAction Stop; $p = Get-MpPreference -ErrorAction Stop } catch { return 'na' }
+if (-not $s.AMServiceEnabled) { 'na' } else { $p.ScanAvgCPULoadFactor -le 20 -and $p.EnableLowCpuPriority }
+'''
+
+[[tweak]]
+id = "sec_doh"
+cat = "security"
+also = ["network"]
+name = "Encrypt DNS (DNS over HTTPS)"
+desc = "DNS lookups to Cloudflare, Google or Quad9 are encrypted, so your ISP or public Wi-Fi can't read or change them. Only works when your adapter uses one of those servers, and falls back to normal DNS on networks that block it. Windows 11 only."
+tags = ["privacy"]
+risk = "moderate"
+script = '''
+if (-not (Get-Command Add-DnsClientDohServerAddress -ErrorAction SilentlyContinue)) { throw 'Encrypted DNS needs Windows 11' }
+$f = Join-Path $TF 'doh.json'
+$pk = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient'
+$cf = 'https://cloudflare-dns.com/dns-query'; $gg = 'https://dns.google/dns-query'; $q9 = 'https://dns.quad9.net/dns-query'
+$map = [ordered]@{
+  '1.1.1.1' = $cf; '1.0.0.1' = $cf; '2606:4700:4700::1111' = $cf; '2606:4700:4700::1001' = $cf
+  '8.8.8.8' = $gg; '8.8.4.4' = $gg; '2001:4860:4860::8888' = $gg; '2001:4860:4860::8844' = $gg
+  '9.9.9.9' = $q9; '149.112.112.112' = $q9; '2620:fe::fe' = $q9; '2620:fe::9' = $q9
+}
+if (-not (Test-Path $f)) {
+  $old = @()
+  foreach ($ip in $map.Keys) {
+    $c = Get-DnsClientDohServerAddress -ServerAddress $ip -ErrorAction SilentlyContinue
+    if ($c) { $old += [pscustomobject]@{ ip = $ip; add = $false; t = $c.DohTemplate; a = [bool]$c.AutoUpgrade; u = [bool]$c.AllowFallbackToUdp } }
+    else { $old += [pscustomobject]@{ ip = $ip; add = $true } }
+  }
+  [pscustomobject]@{ p = (Get-ItemProperty $pk -Name DoHPolicy -ErrorAction SilentlyContinue).DoHPolicy; k = (Test-Path $pk); s = $old } | ConvertTo-Json -Compress -Depth 4 | Set-Content $f
+}
+if (-not (Test-Path $pk)) { New-Item $pk -Force | Out-Null }
+Set-ItemProperty $pk -Name DoHPolicy -Value 2 -Type DWord -ErrorAction Stop
+foreach ($ip in $map.Keys) {
+  $c = Get-DnsClientDohServerAddress -ServerAddress $ip -ErrorAction SilentlyContinue
+  if ($c) {
+    $t = if ($c.DohTemplate) { $c.DohTemplate } else { $map[$ip] }
+    Set-DnsClientDohServerAddress -ServerAddress $ip -DohTemplate $t -AutoUpgrade $true -AllowFallbackToUdp $true -ErrorAction Stop | Out-Null
+  } else {
+    Add-DnsClientDohServerAddress -ServerAddress $ip -DohTemplate $map[$ip] -AutoUpgrade $true -AllowFallbackToUdp $true -ErrorAction Stop | Out-Null
+  }
+}
+Clear-DnsClientCache
+'Encrypted DNS on for Cloudflare, Google and Quad9'
+'''
+undo = '''
+$f = Join-Path $TF 'doh.json'
+$pk = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient'
+if (-not (Test-Path $f)) { Remove-ItemProperty $pk -Name DoHPolicy -ErrorAction SilentlyContinue; return 'Removed the encrypted DNS policy' }
+$e = Get-Content $f -Raw | ConvertFrom-Json
+if (Get-Command Set-DnsClientDohServerAddress -ErrorAction SilentlyContinue) {
+  # A server an adapter still points at keeps its entry (just not auto-upgraded) so its DNS keeps resolving.
+  $used = @(Get-DnsClientServerAddress -ErrorAction SilentlyContinue | ForEach-Object { $_.ServerAddresses })
+  foreach ($s in $e.s) {
+    if ($s.add -and $used -notcontains $s.ip) {
+      Remove-DnsClientDohServerAddress -ServerAddress $s.ip -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+      continue
+    }
+    $a = @{ ServerAddress = $s.ip; AutoUpgrade = [bool]$s.a; AllowFallbackToUdp = [bool]$s.u; ErrorAction = 'SilentlyContinue' }
+    if ($s.add) { $a.AllowFallbackToUdp = $true }
+    $t = if ($s.t) { $s.t } else { (Get-DnsClientDohServerAddress -ServerAddress $s.ip -ErrorAction SilentlyContinue).DohTemplate }
+    if ($t) { $a.DohTemplate = $t }
+    Set-DnsClientDohServerAddress @a | Out-Null
+  }
+}
+if ($null -eq $e.p) { Remove-ItemProperty $pk -Name DoHPolicy -ErrorAction SilentlyContinue } else { Set-ItemProperty $pk -Name DoHPolicy -Value $e.p -Type DWord }
+if (-not $e.k -and (Test-Path $pk)) { $i = Get-Item $pk; if ($i.ValueCount -eq 0 -and $i.SubKeyCount -eq 0) { Remove-Item $pk -Force } }
+Remove-Item $f -Force
+Clear-DnsClientCache
+'Restored previous DNS settings'
+'''
+check = '''
+if (-not (Get-Command Get-DnsClientDohServerAddress -ErrorAction SilentlyContinue)) { return 'na' }
+if ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient' -Name DoHPolicy -ErrorAction SilentlyContinue).DoHPolicy -notin 2, 3) { return $false }
+foreach ($ip in '1.1.1.1', '8.8.8.8', '9.9.9.9') { if (-not (Get-DnsClientDohServerAddress -ServerAddress $ip -ErrorAction SilentlyContinue).AutoUpgrade) { return $false } }
+$true
+'''
+
+[[tweak]]
+id = "sec_sandbox_on"
+cat = "security"
+name = "Enable Windows Sandbox"
+desc = "A throwaway Windows desktop for safely trying unknown mod installers and downloads; everything inside is wiped when you close it. Needs Windows Pro or higher and virtualization on in BIOS, and turns on the hypervisor, which can cost a little latency."
+needs = ["pro-edition"]
+risk = "moderate"
+reboot = true
+script = '''
+if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').EditionID -like 'Core*') { throw 'Windows Sandbox needs Windows Pro, Enterprise or Education. Windows Home does not include it.' }
+$feat = Get-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -ErrorAction SilentlyContinue
+if (-not $feat) { throw 'Windows Sandbox is not available on this edition of Windows' }
+$f = Join-Path $TF 'sandbox.json'
+if ([string]$feat.State -match '^Enable') {
+  if (-not (Test-Path $f)) { ConvertTo-Json @() -Compress | Set-Content $f }
+  return 'Windows Sandbox is already on'
+}
+$was = @(Get-WindowsOptionalFeature -Online | Where-Object { [string]$_.State -match '^Enable' } | ForEach-Object { $_.FeatureName })
+Enable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -All -NoRestart -ErrorAction Stop | Out-Null
+$new = @(Get-WindowsOptionalFeature -Online | Where-Object { [string]$_.State -match '^Enable' -and $was -notcontains $_.FeatureName } | ForEach-Object { $_.FeatureName })
+if ($new -notcontains 'Containers-DisposableClientVM') { $new += 'Containers-DisposableClientVM' }
+ConvertTo-Json @($new) -Compress | Set-Content $f
+'Windows Sandbox turned on. Restart, then open it from Start.'
+$cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+$vt = @(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Where-Object VirtualizationFirmwareEnabled).Count
+if (-not $cs.HypervisorPresent -and $vt -eq 0) { 'Virtualization looks off in BIOS/UEFI. Turn it on or Sandbox will not start.' }
+'''
+undo = '''
+$f = Join-Path $TF 'sandbox.json'
+$list = @('Containers-DisposableClientVM')
+if (Test-Path $f) { $list = @(); foreach ($n in (Get-Content $f -Raw | ConvertFrom-Json)) { if ($n) { $list += [string]$n } } }
+if ($list.Count -eq 0) { Remove-Item $f -Force; return 'Windows Sandbox was already on before, left on' }
+[array]::Reverse($list)
+foreach ($n in $list) {
+  $x = Get-WindowsOptionalFeature -Online -FeatureName $n -ErrorAction SilentlyContinue
+  if ($x -and [string]$x.State -match '^Enable') { Disable-WindowsOptionalFeature -Online -FeatureName $n -NoRestart -ErrorAction Stop | Out-Null }
+}
+Remove-Item $f -Force -ErrorAction SilentlyContinue
+'Windows Sandbox turned off. Restart to finish.'
+'''
+check = '''
+if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').EditionID -like 'Core*') { return 'na' }
+$x = Get-CimInstance Win32_OptionalFeature -Filter "Name='Containers-DisposableClientVM'" -ErrorAction SilentlyContinue
+if (-not $x) { 'na' } else { $x.InstallState -eq 1 }
+'''
+
+# ============================================================ STORAGE
+
+[[tweak]]
+id = "st_long_paths"
+cat = "storage"
+name = "Allow long file paths"
+desc = "Lifts the old 260-character path limit for apps that support it. Fixes install and unzip errors in deep mod folders and tools like git, Python and Node."
+recommended = true
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem', name = "LongPathsEnabled", dword = 1, def = 0 } ]
+
+# ============================================================ POWER
+
+[[tweak]]
+id = "power_standby_network_off"
+cat = "power"
+name = "No network during Modern Standby"
+desc = "Laptops and handhelds stop staying online while asleep, so they don't download updates or drain the battery in your bag. Messages and notifications wait until you wake the PC."
+script = '''
+if (-not ('TFPwrCaps' -as [type])) { Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class TFPwrCaps { [DllImport("powrprof.dll")] static extern bool GetPwrCapabilities(byte[] c); public static bool AoAc() { var b = new byte[128]; return GetPwrCapabilities(b) && b[20] != 0; } }' }
+if (-not [TFPwrCaps]::AoAc()) { throw 'This PC does not use Modern Standby' }
+$k = 'HKLM:\SOFTWARE\Policies\Microsoft\Power\PowerSettings\f15576e8-98b7-4186-b944-eafa664402d9'
+$f = Join-Path $TF 'standby_network.json'
+if (-not (Test-Path $f)) {
+  $c = $null
+  foreach ($p in 'HKLM:\SOFTWARE\Policies\Microsoft\Power', 'HKLM:\SOFTWARE\Policies\Microsoft\Power\PowerSettings', $k) { if (-not (Test-Path $p)) { $c = $p; break } }
+  $v = Get-ItemProperty $k -ErrorAction SilentlyContinue
+  [pscustomobject]@{ c = $c; ac = $v.ACSettingIndex; dc = $v.DCSettingIndex } | ConvertTo-Json -Compress | Set-Content $f
+}
+if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
+Set-ItemProperty $k -Name ACSettingIndex -Value 0 -Type DWord -ErrorAction Stop
+Set-ItemProperty $k -Name DCSettingIndex -Value 0 -Type DWord -ErrorAction Stop
+powercfg /setactive SCHEME_CURRENT | Out-Null
+'Network stays off during Modern Standby'
+'''
+undo = '''
+$k = 'HKLM:\SOFTWARE\Policies\Microsoft\Power\PowerSettings\f15576e8-98b7-4186-b944-eafa664402d9'
+$f = Join-Path $TF 'standby_network.json'
+$e = if (Test-Path $f) { Get-Content $f -Raw | ConvertFrom-Json } else { [pscustomobject]@{ c = $k; ac = $null; dc = $null } }
+if (Test-Path $k) {
+  foreach ($pair in @(@('ACSettingIndex', $e.ac), @('DCSettingIndex', $e.dc))) {
+    if ($null -eq $pair[1]) { Remove-ItemProperty $k -Name $pair[0] -ErrorAction SilentlyContinue } else { Set-ItemProperty $k -Name $pair[0] -Value $pair[1] -Type DWord }
+  }
+}
+if ($e.c) {
+  $p = $k
+  while (Test-Path $p) {
+    $i = Get-Item $p
+    if ($i.ValueCount -gt 0 -or $i.SubKeyCount -gt 0) { break }
+    Remove-Item $p -Force
+    if ($p -eq $e.c) { break }
+    $p = Split-Path $p -Parent
+  }
+}
+Remove-Item $f -Force -ErrorAction SilentlyContinue
+powercfg /setactive SCHEME_CURRENT | Out-Null
+'Restored Modern Standby network setting'
+'''
+check = '''
+if (-not ('TFPwrCaps' -as [type])) { Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class TFPwrCaps { [DllImport("powrprof.dll")] static extern bool GetPwrCapabilities(byte[] c); public static bool AoAc() { var b = new byte[128]; return GetPwrCapabilities(b) && b[20] != 0; } }' }
+if (-not [TFPwrCaps]::AoAc()) { return 'na' }
+$v = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Power\PowerSettings\f15576e8-98b7-4186-b944-eafa664402d9' -ErrorAction SilentlyContinue
+$v.ACSettingIndex -eq 0 -and $v.DCSettingIndex -eq 0
+'''

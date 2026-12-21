@@ -196,6 +196,7 @@ cat = "power"
 also = ["network"]
 name = "Wi-Fi adapter at maximum performance"
 desc = "Disables Wi-Fi power saving on the active plan. Lowers ping spikes on wireless connections."
+needs = ["wifi"]
 tags = ["gaming"]
 script = '''TF-PwrSet '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1' '12bbebe6-58d6-4636-95bb-3217ef867c1a' 0'''
 undo = '''TF-PwrRestore '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1' '12bbebe6-58d6-4636-95bb-3217ef867c1a' 0'''

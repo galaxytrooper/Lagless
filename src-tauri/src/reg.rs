@@ -96,6 +96,16 @@ pub fn read_dword(path: &str, name: &str) -> Option<u32> {
     }
 }
 
+/// A REG_SZ or REG_EXPAND_SZ value as text.
+pub fn read_sz(path: &str, name: &str) -> Option<String> {
+    let (t, b) = read_raw(path, name)?;
+    if t == 1 || t == 2 {
+        Some(decode_sz(&b))
+    } else {
+        None
+    }
+}
+
 /// The topmost key along `path` that does not exist yet (what a write would create).
 pub fn first_missing_key(path: &str) -> Option<String> {
     let parts: Vec<&str> = path.split('\\').collect();

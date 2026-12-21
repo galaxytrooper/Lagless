@@ -108,6 +108,12 @@ risk = "moderate"
 do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications', name = "ToastEnabled", dword = 0, def = 1 } ]
 
 # ============================================================ DIRECTX
+#
+# Windows keeps the Settings > Display > Graphics switches as tokens in one string:
+# HKCU\Software\Microsoft\DirectX\UserGpuPreferences DirectXUserGlobalSettings, for example
+# "SwapEffectUpgradeEnable=1;VRROptimizeEnable=1;AutoHDREnable=1;". Each tweak below changes
+# only its own token and saves that token's old value in $TF\dx_<token>.json, so the switches
+# never wipe each other or the tokens Windows Settings wrote.
 
 [[tweak]]
 id = "dx_windowed_opt"
@@ -116,7 +122,122 @@ name = "Optimizations for windowed games"
 desc = "Upgrades older DirectX 10/11 games running in a window or borderless to the flip presentation model: lower latency and VRR/Auto HDR support."
 tags = ["gaming"]
 recommended = true
-do = [ { reg = 'HKCU\Software\Microsoft\DirectX\UserGpuPreferences', name = "DirectXUserGlobalSettings", sz = "SwapEffectUpgradeEnable=1;" } ]
+script = '''
+$k = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'; $n = 'DirectXUserGlobalSettings'; $t = 'SwapEffectUpgradeEnable'; $f = Join-Path $TF "dx_$t.json"
+$parts = @(([string](Get-ItemProperty $k -Name $n -ErrorAction SilentlyContinue).$n) -split ';' | Where-Object { $_.Trim() })
+$old = @($parts | Where-Object { $_ -match "^\s*$t=" } | ForEach-Object { ($_ -split '=', 2)[1].Trim() })[0]
+if (-not (Test-Path $f)) { ConvertTo-Json @{ v = $old } -Compress | Set-Content $f }
+if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
+$parts = @($parts | Where-Object { $_ -notmatch "^\s*$t=" }) + "$t=1"
+Set-ItemProperty $k -Name $n -Value (($parts -join ';') + ';') -Type String -ErrorAction Stop
+'Optimizations for windowed games on. Restart running games to use it.'
+'''
+undo = '''
+$k = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'; $n = 'DirectXUserGlobalSettings'; $t = 'SwapEffectUpgradeEnable'; $f = Join-Path $TF "dx_$t.json"
+$b = if (Test-Path $f) { Get-Content $f -Raw | ConvertFrom-Json } else { $null }
+$old = if ($b) { $b.v } else { $null }
+$parts = @(([string](Get-ItemProperty $k -Name $n -ErrorAction SilentlyContinue).$n) -split ';' | Where-Object { $_.Trim() -and $_ -notmatch "^\s*$t=" })
+if ($null -ne $old) { $parts += "$t=$old" }
+# "rest": the other tokens a 2.0.x apply wiped by overwriting the whole value (moved over from
+# its backup at startup). Put back any the user hasn't set again since.
+foreach ($r in @($b.rest)) {
+  $rn = ([string]$r -split '=', 2)[0].Trim()
+  if ($rn -and -not @($parts | Where-Object { $_ -match "^\s*$([regex]::Escape($rn))=" }).Count) { $parts += [string]$r }
+}
+if ($parts.Count) {
+  if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
+  Set-ItemProperty $k -Name $n -Value (($parts -join ';') + ';') -Type String -ErrorAction Stop
+} else { Remove-ItemProperty $k -Name $n -ErrorAction SilentlyContinue }
+Remove-Item $f -Force -ErrorAction SilentlyContinue
+'Restored the windowed games setting'
+'''
+check = '''([string](Get-ItemProperty 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' -ErrorAction SilentlyContinue).DirectXUserGlobalSettings) -match '(^|;)\s*SwapEffectUpgradeEnable=1\s*(;|$)' '''
+
+[[tweak]]
+id = "dx_vrr"
+cat = "directx"
+name = "Variable refresh rate for all games"
+desc = "Turns on the Windows VRR switch, so DirectX 11 games without built-in G-SYNC or FreeSync still get VRR: less tearing and stutter below your max refresh rate. Needs a VRR monitor; restart the game to use it."
+tags = ["gaming"]
+script = '''
+$k = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'; $n = 'DirectXUserGlobalSettings'; $t = 'VRROptimizeEnable'; $f = Join-Path $TF "dx_$t.json"
+$parts = @(([string](Get-ItemProperty $k -Name $n -ErrorAction SilentlyContinue).$n) -split ';' | Where-Object { $_.Trim() })
+$old = @($parts | Where-Object { $_ -match "^\s*$t=" } | ForEach-Object { ($_ -split '=', 2)[1].Trim() })[0]
+if (-not (Test-Path $f)) { ConvertTo-Json @{ v = $old } -Compress | Set-Content $f }
+if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
+$parts = @($parts | Where-Object { $_ -notmatch "^\s*$t=" }) + "$t=1"
+Set-ItemProperty $k -Name $n -Value (($parts -join ';') + ';') -Type String -ErrorAction Stop
+'Variable refresh rate on. Restart running games to use it.'
+'''
+undo = '''
+$k = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'; $n = 'DirectXUserGlobalSettings'; $t = 'VRROptimizeEnable'; $f = Join-Path $TF "dx_$t.json"
+$old = if (Test-Path $f) { (Get-Content $f -Raw | ConvertFrom-Json).v } else { $null }
+$parts = @(([string](Get-ItemProperty $k -Name $n -ErrorAction SilentlyContinue).$n) -split ';' | Where-Object { $_.Trim() -and $_ -notmatch "^\s*$t=" })
+if ($null -ne $old) { $parts += "$t=$old" }
+if ($parts.Count) {
+  if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
+  Set-ItemProperty $k -Name $n -Value (($parts -join ';') + ';') -Type String -ErrorAction Stop
+} else { Remove-ItemProperty $k -Name $n -ErrorAction SilentlyContinue }
+Remove-Item $f -Force -ErrorAction SilentlyContinue
+'Restored the variable refresh rate setting'
+'''
+check = '''([string](Get-ItemProperty 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' -ErrorAction SilentlyContinue).DirectXUserGlobalSettings) -match '(^|;)\s*VRROptimizeEnable=1\s*(;|$)' '''
+
+# Auto HDR needs SwapEffectUpgradeEnable=1 too. If it had to add that token, it remembers so:
+# on undo it removes it again, unless "Optimizations for windowed games" is on by then, in which
+# case it hands the original value over to that tweak's backup instead.
+[[tweak]]
+id = "dx_auto_hdr"
+cat = "directx"
+name = "Auto HDR for DirectX 11/12 games"
+desc = "Expands SDR games to HDR on an HDR display. Turn on Use HDR in display settings first. Colors change noticeably; some players prefer RTX HDR or plain SDR. Also turns on optimizations for windowed games, which Auto HDR needs."
+risk = "moderate"
+script = '''
+$k = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'; $n = 'DirectXUserGlobalSettings'; $t = 'AutoHDREnable'; $s = 'SwapEffectUpgradeEnable'; $f = Join-Path $TF "dx_$t.json"
+$parts = @(([string](Get-ItemProperty $k -Name $n -ErrorAction SilentlyContinue).$n) -split ';' | Where-Object { $_.Trim() })
+$old = @($parts | Where-Object { $_ -match "^\s*$t=" } | ForEach-Object { ($_ -split '=', 2)[1].Trim() })[0]
+$swap = @($parts | Where-Object { $_ -match "^\s*$s=" } | ForEach-Object { ($_ -split '=', 2)[1].Trim() })[0]
+if (-not (Test-Path $f)) { ConvertTo-Json @{ v = $old; swap = $swap; addedSwap = ($swap -ne '1') } -Compress | Set-Content $f }
+# Newer builds store Auto HDR as a bit field; bit 0 is the on switch, so keep the other bits.
+$num = [int64]0; $new = if ([int64]::TryParse([string]$old, [ref]$num)) { $num -bor 1 } else { 1 }
+$parts = @($parts | Where-Object { $_ -notmatch "^\s*$t=" -and ($swap -eq '1' -or $_ -notmatch "^\s*$s=") }) + "$t=$new"
+if ($swap -ne '1') { $parts += "$s=1" }
+if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
+Set-ItemProperty $k -Name $n -Value (($parts -join ';') + ';') -Type String -ErrorAction Stop
+'Auto HDR on. It works when Use HDR is on in display settings.'
+'''
+undo = '''
+$k = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'; $n = 'DirectXUserGlobalSettings'; $t = 'AutoHDREnable'; $s = 'SwapEffectUpgradeEnable'; $f = Join-Path $TF "dx_$t.json"; $sf = Join-Path $TF "dx_$s.json"
+$b = if (Test-Path $f) { Get-Content $f -Raw | ConvertFrom-Json } else { $null }
+$parts = @(([string](Get-ItemProperty $k -Name $n -ErrorAction SilentlyContinue).$n) -split ';' | Where-Object { $_.Trim() -and $_ -notmatch "^\s*$t=" })
+if ($b -and $null -ne $b.v) { $parts += "$t=$($b.v)" }
+if ($b -and $b.addedSwap) {
+  if (Test-Path $sf) { ConvertTo-Json @{ v = $b.swap } -Compress | Set-Content $sf }
+  else {
+    $parts = @($parts | Where-Object { $_ -notmatch "^\s*$s=" })
+    if ($null -ne $b.swap) { $parts += "$s=$($b.swap)" }
+  }
+}
+if ($parts.Count) {
+  if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
+  Set-ItemProperty $k -Name $n -Value (($parts -join ';') + ';') -Type String -ErrorAction Stop
+} else { Remove-ItemProperty $k -Name $n -ErrorAction SilentlyContinue }
+Remove-Item $f -Force -ErrorAction SilentlyContinue
+'Restored the Auto HDR setting'
+'''
+check = '''
+$m = [regex]::Match([string](Get-ItemProperty 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' -ErrorAction SilentlyContinue).DirectXUserGlobalSettings, '(?:^|;)\s*AutoHDREnable=(\d+)')
+$m.Success -and (([int64]$m.Groups[1].Value -band 1) -eq 1)
+'''
+
+[[tweak]]
+id = "dx_shader_cache_keep"
+cat = "directx"
+name = "Stop Windows deleting the shader cache"
+desc = "Automatic Disk Cleanup no longer wipes the DirectX shader cache, so games don't stutter while they rebuild shaders after a maintenance run. Cleaning it by hand still works."
+tags = ["gaming"]
+recommended = true
+do = [ { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches\D3D Shader Cache', name = "Autorun", dword = 0, def = 1 } ]
 
 [[tweak]]
 id = "dx_shader_cache_clean"
@@ -167,6 +288,7 @@ id = "dx_gpu_pref_high"
 cat = "directx"
 name = "Prefer the high-performance GPU for games"
 desc = "On laptops with two GPUs, tells Windows to use the dedicated GPU by default for DirectX apps."
+needs = ["hybrid-gpu"]
 risk = "moderate"
 do = [ { reg = 'HKCU\Software\Microsoft\DirectX\UserGpuPreferences', name = "DirectXUserGlobalSettingsGpu", sz = "GpuPreference=2;" } ]
 

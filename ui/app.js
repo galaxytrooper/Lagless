@@ -24,6 +24,7 @@ const S = {
   filter: 'all',
   expanded: new Set(),
   sys: null,
+  traits: {}, // hardware for tweak `needs`: name -> true | false | null (unknown)
   bios: null,
   reboot: false,
   rebootDismissed: false,
@@ -31,8 +32,25 @@ const S = {
   boostSel: null,
   startup: null,
   drivers: null,
+  doctor: null, // last Lag Doctor scan: { findings, ms }
+  doctorBusy: false,
   user: null,
   startupBusy: new Set(),
+  session: 0, // this run's session id (history entries carry it as `s`)
+  applied: null, // Set of tweak ids Lagless applied and has not reverted
+  drift: [], // tweaks Lagless applied that read 'off' at launch (Windows Update or another app reset them)
+  driftChanged: false, // Windows build changed since the last launch
+  driftDismissed: new Set(),
+  hist: [], // Activity sessions, newest first
+  undoBusy: false,
+  update: null, // newer release on GitHub: { latest, name, notes }
+  updateLater: false, // banner hidden for this run
+  profileBusy: false,
+  games: null, // Games page: [{ id, name, source, dir, exe, found, custom, state: { cpu, gpu, fso } }]
+  gamesLoading: false,
+  gamesBusy: false, // a file picker or remove is open
+  gameBusy: new Map(), // `${game id}|${switch}` -> turning on (true) or off (false)
+  gameQuery: '',
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -53,8 +71,32 @@ const tw = (id) => S.tweaks.get(id);
 const isToggle = (t) => t.kind === 'toggle';
 const catTweaks = (catId) => S.byCat.get(catId) ?? [];
 
+// Hardware-specific tweaks (catalog `needs`). One this PC lacks is greyed out with a badge, can't be
+// turned on, and is left out of bulk applies and progress counts. Unknown hardware counts as present.
+const NEEDS = {
+  nvidia: ['monitor', 'Needs an NVIDIA GPU'],
+  'amd-gpu': ['monitor', 'Needs an AMD GPU'],
+  'hybrid-gpu': ['monitor', 'Needs two GPUs'],
+  'amd-cpu': ['cpu', 'Needs an AMD Ryzen CPU'],
+  laptop: ['laptop', 'Laptops only'],
+  touchpad: ['mouse', 'Needs a touchpad'],
+  'pro-edition': ['app-window', 'Needs Windows Pro'],
+  wifi: ['wifi', 'Needs Wi-Fi'],
+  bluetooth: ['bluetooth', 'Needs Bluetooth'],
+};
+const missingNeed = (t) => (t.needs ?? []).find((n) => S.traits[n] === false) ?? null;
+const fits = (t) => !missingNeed(t);
+// Counts toward progress and bulk applies: present on this PC and made for its hardware.
+const counted = (id) => S.status[id] !== 'na' && fits(tw(id));
+function needBadge(t) {
+  const n = missingNeed(t);
+  if (!n) return '';
+  const [ic, label] = NEEDS[n] ?? ['cpu', 'Not for this PC'];
+  return `<span class="badge need">${icon(ic)}${label}</span>`;
+}
+
 function catCounts(catId) {
-  const toggles = catTweaks(catId).filter((t) => isToggle(t) && S.status[t.id] !== 'na');
+  const toggles = catTweaks(catId).filter((t) => isToggle(t) && counted(t.id));
   const on = toggles.filter((t) => S.status[t.id] === 'applied').length;
   return { on, total: toggles.length };
 }
@@ -64,7 +106,7 @@ const LV = () => S.catalog.levels;
 
 function levelStats() {
   const out = LV().map((l, i) => {
-    const own = l.ids.filter((id) => S.status[id] !== 'na');
+    const own = l.ids.filter(counted);
     const on = own.filter((id) => S.status[id] === 'applied').length;
     return { l, n: i + 1, own, on, total: own.length, full: on === own.length };
   });
@@ -152,6 +194,10 @@ function dialog({ tone = 'warn', title, html, ok = 'Continue', alt = null, cance
   $('#dialog-title').textContent = title;
   $('#dialog-text').innerHTML = html;
   const okBtn = $('#dialog-ok');
+  // Enter in a text field confirms (the form's first button is Cancel, which would win otherwise).
+  $('#dialog-text').querySelectorAll('input[type="text"]').forEach((f) => f.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); okBtn.click(); }
+  }));
   okBtn.textContent = ok;
   okBtn.className = `btn ${danger ? 'btn-danger' : 'btn-primary'}`;
   $('#dialog-cancel').textContent = cancel;
@@ -336,6 +382,8 @@ function renderView({ animate = true } = {}) {
   else if (S.view === 'activity') { v.innerHTML = activityShell(); loadHistory(); }
   else if (c.view === 'bios') v.innerHTML = biosHtml(c);
   else if (c.view === 'startup') v.innerHTML = startupHtml(c);
+  else if (c.view === 'doctor') v.innerHTML = doctorHtml(c);
+  else if (c.view === 'games') v.innerHTML = gamesHtml(c);
   else v.innerHTML = categoryHtml(c);
 
   if (animate && !reduced()) {
@@ -352,6 +400,7 @@ function renderView({ animate = true } = {}) {
   if (S.view === 'boost') renderBoostStats();
   if (c?.view === 'bios') loadBios();
   if (c?.view === 'startup') loadStartup();
+  if (c?.view === 'games') loadGames();
 }
 
 // ---------------------------------------------------------------- banners & status
@@ -366,11 +415,65 @@ function renderBanners() {
       <button class="btn btn-ghost btn-sm" data-act="reboot-later">Later</button>
       <button class="btn btn-secondary btn-sm" data-act="reboot-now"><span class="lbl">${icon('rotate-ccw')}Restart now</span></button></div>`;
   }
+  const drift = driftNow();
+  if (drift.some((id) => !S.driftDismissed.has(id))) {
+    const n = drift.length;
+    const title = S.driftChanged ? `Windows Update reset ${n} of your tweaks` : `${n} of your tweaks ${n > 1 ? 'were' : 'was'} turned off outside Lagless`;
+    html += `<div class="banner drift">${icon('refresh-cw-off')}<div class="grow"><p><strong>${title}.</strong> ${S.driftChanged ? 'Updates often put Windows defaults back.' : 'Windows or another app changed them back.'}
+      <button class="link-btn" data-act="drift-list" aria-expanded="false" aria-controls="drift-list">Show which</button></p>
+      <ul class="drift-list" id="drift-list" hidden>${drift.map((id) => `<li>${esc(tw(id).name)}</li>`).join('')}</ul></div>
+      <button class="btn btn-ghost btn-sm" data-act="drift-dismiss">Dismiss</button>
+      <button class="btn btn-secondary btn-sm" data-act="drift-reapply"><span class="lbl">${icon('rotate-ccw')}Re-apply</span></button></div>`;
+  }
+  if (S.update && !S.updateLater) {
+    html += `<div class="banner update">${icon('circle-arrow-up')}<p><strong>Lagless ${esc(S.update.latest)} is out.</strong> You have ${esc(S.version)}.</p>
+      <button class="btn btn-ghost btn-sm" data-act="update-later">Later</button>
+      <button class="btn btn-ghost btn-sm" data-act="update-notes">What’s new</button>
+      <button class="btn btn-primary btn-sm" data-act="update-run"><span class="lbl">${icon('download')}Update</span></button></div>`;
+  }
   $('#banners').innerHTML = html;
   const u = S.user;
   $('#user-chip').innerHTML = `${u?.login ? `<div class="user-chip">${u.avatar ? `<img src="${esc(u.avatar)}" alt="" width="26" height="26">` : ''}<span class="grow"><strong>@${esc(u.login)}</strong><small>Starred ${icon('star')}</small></span>
       <button class="tb-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${icon('log-out')}</button></div>` : ''}`;
   $('#admin-pill').innerHTML = `<div class="admin-pill ${S.admin ? 'ok' : ''}"><span class="dot"></span>${S.admin ? 'Administrator' : 'Standard user (limited)'}</div>`;
+}
+
+// Drift: tweaks Lagless applied that now read 'off'. Found once after the full status load; only
+// ones still off (and still counted as applied) stay in the banner. 'na' and unknown are never drift,
+// and neither is a tweak made for hardware this PC doesn't have (its switch can't turn it on either).
+const driftNow = () => S.drift.filter((id) => S.applied?.has(id) && S.status[id] === 'off' && fits(tw(id)));
+
+async function checkDrift() {
+  try {
+    const [ids, d] = await Promise.all([invoke('applied_by_app'), invoke('drift_state')]);
+    S.applied = new Set(ids);
+    S.driftChanged = !!d.buildChanged;
+    S.driftDismissed = new Set(d.dismissed ?? []);
+  } catch { return; }
+  S.drift = [...S.applied].filter((id) => S.tweaks.has(id) && isToggle(tw(id)) && S.status[id] === 'off');
+  // Forget dismissals for tweaks that are back on, so they warn again if they get reset later.
+  const keep = [...S.driftDismissed].filter((id) => S.drift.includes(id));
+  if (keep.length !== S.driftDismissed.size) {
+    S.driftDismissed = new Set(keep);
+    invoke('dismiss_drift', { ids: keep }).catch(() => {});
+  }
+  if (S.drift.length) renderBanners();
+}
+
+function dismissDrift() {
+  S.driftDismissed = new Set(driftNow());
+  invoke('dismiss_drift', { ids: [...S.driftDismissed] }).catch(() => {});
+  renderBanners();
+  $('#main').focus({ preventScroll: true });
+}
+
+async function reapplyDrift() {
+  const ids = driftNow();
+  if (!ids.length) return renderBanners();
+  if (!(await maybeRestorePoint())) return;
+  await batch(ids, 'apply', 'Re-apply');
+  renderBanners();
+  ($('[data-act="drift-reapply"]') ?? $('#main')).focus({ preventScroll: true });
 }
 
 let pillWonUntil = 0; // set by celebratePill(): the check draws itself once, right after a boost lands
@@ -393,7 +496,7 @@ function releasePill(won) { pillHold = false; if (won) celebratePill(); else ren
 
 // ---------------------------------------------------------------- rows
 function badges(t) {
-  let b = `<span class="badge ${t.risk}">${RISK[t.risk]}</span>`;
+  let b = needBadge(t) + `<span class="badge ${t.risk}">${RISK[t.risk]}</span>`;
   if (t.reboot) b += `<span class="badge">${icon('power')}Restart</span>`;
   if (t.recommended) b += `<span class="badge info">${icon('check')}Recommended</span>`;
   return b;
@@ -417,6 +520,7 @@ function ctrlHtml(t) {
   if (busy) { checked = busy === 'apply' ? 'true' : 'false'; label = busy === 'apply' ? 'Applying…' : 'Reverting…'; dis = true; extra = 'busy'; }
   else if (st === 'applied') { checked = 'true'; label = 'On'; lcls = 'on'; }
   else if (st === 'partial') { checked = 'mixed'; label = 'Partly on'; lcls = 'partial'; }
+  else if (!fits(t)) { label = 'Not for this PC'; dis = true; } // still on? the branches above keep it switchable off
   else if (st === 'na') { label = 'Not on this PC'; dis = true; }
   else if (st === 'unknown') { label = S.admin ? 'Unknown' : 'Needs admin to check'; }
   else if (st === 'pending') { label = 'Checking…'; dis = true; extra = 'pending'; }
@@ -435,7 +539,7 @@ function detailsHtml(t) {
 
 function rowHtml(t, { showCat = false } = {}) {
   const { st } = stateOf(t);
-  const cls = st === 'applied' ? 'is-on' : st === 'na' ? 'is-na' : '';
+  const cls = st === 'applied' ? 'is-on' : st === 'na' || !fits(t) ? 'is-na' : '';
   const open = S.expanded.has(t.id);
   const last = S.lastRun[t.id];
   let note = '';
@@ -477,10 +581,10 @@ function categoryHtml(c) {
   const shown = toggles.filter((t) => {
     const st = S.status[t.id];
     if (S.filter === 'on') return st === 'applied' || st === 'partial';
-    if (S.filter === 'off') return st !== 'applied' && st !== 'partial' && st !== 'na';
+    if (S.filter === 'off') return st !== 'applied' && st !== 'partial' && st !== 'na' && fits(t);
     return true;
   });
-  const recLeft = toggles.filter((t) => t.recommended && !['applied', 'na'].includes(S.status[t.id])).length;
+  const recLeft = toggles.filter((t) => t.recommended && counted(t.id) && S.status[t.id] !== 'applied').length;
   const { on, total } = catCounts(c.id);
   let h = `<header class="page-head"><div class="page-icon">${icon(c.icon)}</div>
     <div class="grow"><h1>${esc(c.name)}</h1><p>${esc(c.blurb)}</p></div></header>`;
@@ -562,6 +666,8 @@ async function runOp(id, kind, { quiet = false } = {}) {
   }
   S.busy.delete(id);
   S.lastRun[id] = res;
+  if (res.ok && isToggle(t) && S.applied) kind === 'revert' ? S.applied.delete(id) : S.applied.add(id);
+  if (S.drift.includes(id)) renderBanners(); // re-applied or reverted: the drift banner shrinks or goes
   if (res.reboot) { S.reboot = true; S.rebootDismissed = false; renderBanners(); }
   updateRow(id);
   updateCounts();
@@ -577,6 +683,7 @@ async function toggleTweak(id) {
   if (S.busy.has(id)) return;
   const st = S.status[id];
   if (st === 'applied') return runOp(id, 'revert');
+  if (!fits(t)) return st === 'partial' ? runOp(id, 'revert') : undefined; // can only be switched off
   if (!(await confirmRisk(t))) return;
   if (!(await maybeRestorePoint())) return;
   return runOp(id, 'apply');
@@ -604,6 +711,7 @@ async function batch(ids, kind, title, onStep) {
   const okN = results.length - failed.length;
   const body = [...failed.map(([id, r]) => `✕ ${tw(id).name}: ${r.errors?.[0] ?? ''}`), ...warned.map(([id]) => `! ${tw(id).name}: applied with warnings`)].join('\n');
   toast(failed.length ? (okN ? 'warn' : 'err') : 'ok', `${title}: ${okN} of ${results.length} done`, body);
+  if (S.view === 'activity') loadHistory();
   return { okN, failed };
 }
 
@@ -613,13 +721,14 @@ function listHtml(ids) {
 
 async function applyIds(ids, title) {
   const skipped = ids.filter((id) => tw(id).risk === 'advanced');
-  const todo = ids.filter((id) => tw(id).risk !== 'advanced' && !['applied', 'na'].includes(S.status[id]));
+  const unfit = ids.filter((id) => !fits(tw(id)) && S.status[id] !== 'applied');
+  const todo = ids.filter((id) => tw(id).risk !== 'advanced' && counted(id) && S.status[id] !== 'applied');
   if (!todo.length) { toast('ok', 'Nothing to do', 'Everything in this set is already active.'); return; }
   const reboot = todo.some((id) => tw(id).reboot);
   const r = await dialog({
     tone: 'info',
     title: `Apply ${title}?`,
-    html: `<p>${todo.length} tweak${todo.length > 1 ? 's' : ''} will be applied.${reboot ? ' Some need a restart.' : ''}${skipped.length ? ` ${skipped.length} advanced tweak${skipped.length > 1 ? 's are' : ' is'} skipped; apply those one by one.` : ''}</p>${listHtml(todo)}`,
+    html: `<p>${todo.length} tweak${todo.length > 1 ? 's' : ''} will be applied.${reboot ? ' Some need a restart.' : ''}${skipped.length ? ` ${skipped.length} advanced tweak${skipped.length > 1 ? 's are' : ' is'} skipped; apply those one by one.` : ''}${unfit.length ? ` ${unfit.length} made for other hardware ${unfit.length > 1 ? 'are' : 'is'} skipped.` : ''}</p>${listHtml(todo)}`,
     ok: `Apply ${todo.length}`,
   });
   if (r !== 'ok') return;
@@ -647,7 +756,7 @@ async function applyLevel(n) {
   const levels = LV();
   const lv = levels[n - 1];
   const upto = levels.slice(0, n);
-  const todo = upto.flatMap((l) => l.ids).filter((id) => !['applied', 'na'].includes(S.status[id]));
+  const todo = upto.flatMap((l) => l.ids).filter((id) => counted(id) && S.status[id] !== 'applied');
   if (!todo.length) { toast('ok', `${lv.name} is already active`, 'Every tweak in this level is on.'); return; }
   const reboot = todo.some((id) => tw(id).reboot);
   const adminNote = S.admin ? '' : `<div class="callout">${icon('shield-alert')}<span>You're not running as administrator, so most of these will fail. Use “Restart as administrator” first.</span></div>`;
@@ -694,7 +803,7 @@ async function applyLevel(n) {
 
 // "Boost moment": while a level applies, the background ring fills up in the level's colour.
 // The overlay is a child of #ring, so it shares the ring's band mask, tilt and theme spin for free.
-// CSS-only: --boost-p steps once per tweak (one repaint each), nothing runs per frame.
+// CSS-only: --boost-p moves once per tweak and CSS glides it there; no JS runs per frame.
 function boostRing(tone) {
   const ring = $('#ring');
   ring?.querySelector('.ring-boost')?.remove();
@@ -897,6 +1006,7 @@ function dashboardHtml() {
         <div class="hero-actions">
           <button class="btn btn-primary" data-nav-to="boost"><span class="lbl">${icon('gauge')}Open FPS Boost</span></button>
           <button class="btn btn-secondary" data-nav-to="drivers"><span class="lbl">${icon('download')}Drivers<span class="notif" data-driver-badge hidden></span></span></button>
+          <button class="btn btn-secondary" data-nav-to="doctor"><span class="lbl">${icon('stethoscope')}Lag Doctor</span></button>
         </div>
       </div>
       <div class="gauge">${gaugeSvg()}<div class="gauge-read"><span id="gauge-label">Not boosted</span></div></div>
@@ -918,7 +1028,7 @@ function dashboardHtml() {
 async function renderDashStats() {
   if (S.view !== 'dashboard') return;
   for (const p of S.catalog.presets) {
-    const members = p.members.filter((id) => S.status[id] !== 'na');
+    const members = p.members.filter(counted);
     const on = members.filter((id) => S.status[id] === 'applied').length;
     const m = document.querySelector(`[data-preset-meter="${p.id}"]`);
     const c = document.querySelector(`[data-preset-count="${p.id}"]`);
@@ -1037,6 +1147,288 @@ async function toggleStartup(i) {
   if (pt) pt.textContent = `${S.startup.filter((x) => x.enabled).length} of ${S.startup.length} start with Windows`;
 }
 
+// ---------------------------------------------------------------- Games
+// Per-game switches for Steam, Epic and hand-added games. Each one reads its live state from the
+// registry; Lagless backs up what it replaces and puts it back when the switch goes off. Changes
+// show in Activity with the game's name.
+const GAME_SW = [
+  ['cpu', 'cpu', 'High CPU priority', 'Runs ahead of background apps'],
+  ['gpu', 'monitor', 'High-performance GPU', 'Always uses your fastest GPU'],
+  ['fso', 'maximize', 'No fullscreen optimizations', 'Real fullscreen, less input lag'],
+];
+const GAME_SRC = { steam: 'Steam', epic: 'Epic', added: 'Added' };
+const gameOf = (id) => S.games?.find((g) => g.id === id);
+const gameOns = (g) => GAME_SW.map(([k]) => k).filter((k) => g.state?.[k]);
+const swLabel = (k) => GAME_SW.find(([x]) => x === k)?.[2] ?? k;
+const exeFile = (p) => String(p ?? '').split('\\').pop();
+
+function gameSwitchHtml(g, [k, ic, label, hint]) {
+  const busy = S.gameBusy.has(`${g.id}|${k}`);
+  const checked = busy ? S.gameBusy.get(`${g.id}|${k}`) : !!g.state?.[k];
+  const needAdmin = k === 'cpu' && !S.admin;
+  // A missing exe can still be switched off, never on.
+  const dis = busy || !g.exe || needAdmin || (!g.found && !checked);
+  const text = busy ? (checked ? 'Turning on…' : 'Turning off…') : needAdmin ? 'Needs admin' : checked ? 'On' : 'Off';
+  const tip = k === 'cpu' && g.exe ? ` title="Applies to every program named ${esc(exeFile(g.exe))}"` : '';
+  return `<div class="gsw ${checked ? 'on' : ''}"${tip}>
+    <span class="gsw-ic">${icon(ic)}</span>
+    <span class="gsw-text"><strong>${label}</strong><small>${hint}</small></span>
+    <span class="gsw-ctrl"><button class="switch ${busy ? 'busy' : ''}" role="switch" aria-checked="${checked}" data-act="game-toggle" data-sw="${k}" ${dis ? 'disabled' : ''} aria-label="${label} for ${esc(g.name)}"></button>
+      <span class="state-label ${checked && !busy ? 'on' : ''}">${text}</span></span>
+  </div>`;
+}
+
+function gameRowHtml(g) {
+  const on = gameOns(g).length;
+  const hide = S.gameQuery && !g.name.toLowerCase().includes(S.gameQuery.trim().toLowerCase());
+  const warn = !g.exe ? '<span class="badge moderate">No .exe found</span>' : !g.found ? '<span class="badge moderate">.exe is missing</span>' : '';
+  return `<article class="row game fx ${on ? 'is-on' : ''}" data-gid="${esc(g.id)}" data-name="${esc(g.name.toLowerCase())}" ${hide ? 'hidden' : ''}>
+    <div class="game-head">
+      <div class="app-tile" style="--h:${hueOf(g.name)}">${esc((g.name.match(/[A-Za-z0-9]/) ?? ['?'])[0].toUpperCase())}</div>
+      <div class="row-main" style="min-width:0">
+        <div class="row-title"><h3>${esc(g.name)}</h3><span class="badge src-${esc(g.source)}">${GAME_SRC[g.source] ?? 'Added'}</span>${on ? `<span class="badge info">${on} on</span>` : ''}${warn}</div>
+        <div class="cmd" title="${esc(g.exe ?? '')}">${g.exe ? esc(g.exe) : 'Lagless couldn’t tell which .exe starts this game. Pick it yourself.'}</div>
+      </div>
+      <div class="game-acts">
+        <button class="btn btn-ghost btn-sm" data-act="game-exe" aria-label="${g.exe ? 'Change' : 'Pick'} the .exe for ${esc(g.name)}"><span class="lbl">${icon('folder-open')}${g.exe ? 'Change .exe' : 'Pick .exe'}</span></button>
+        ${g.custom ? `<button class="btn btn-ghost btn-sm" data-act="game-exe-reset" aria-label="Use the .exe Lagless found for ${esc(g.name)}"><span class="lbl">${icon('rotate-ccw')}Use found .exe</span></button>` : ''}
+        ${g.source === 'added' ? `<button class="btn btn-ghost btn-sm" data-act="game-remove" aria-label="Remove ${esc(g.name)}"><span class="lbl">${icon('trash-2')}Remove</span></button>` : ''}
+      </div>
+    </div>
+    <div class="game-sw">${GAME_SW.map((sw) => gameSwitchHtml(g, sw)).join('')}</div>
+  </article>`;
+}
+
+function gamesCountText() {
+  const n = S.games?.length ?? 0, tuned = (S.games ?? []).filter((g) => gameOns(g).length).length;
+  return `${plural(n, 'game')}${tuned ? ` · ${tuned} tuned` : ''}`;
+}
+
+function gamesListHtml() {
+  const list = S.games;
+  // The search box only shows above 8 games; without it a leftover query would hide rows for good.
+  if (list && list.length <= 8) S.gameQuery = '';
+  if (!list) return `<div class="list">${[1, 2, 3].map(() => `<div class="row"><div><div class="skeleton" style="width:40%"></div><div class="skeleton" style="width:70%;margin-top:10px;height:10px"></div></div><div></div></div>`).join('')}</div>`;
+  if (!list.length) {
+    return `<div class="card"><div class="empty">${icon('swords')}<p>No Steam or Epic games found on this PC.<br>Add any game by picking its .exe.</p>
+      <button class="btn btn-secondary btn-sm" data-act="game-add"><span class="lbl">${icon('plus')}Add a game</span></button></div></div>`;
+  }
+  const search = list.length > 8
+    ? `<label class="game-search">${icon('search')}<input type="search" class="field" id="game-q" placeholder="Find a game" aria-label="Find a game" value="${esc(S.gameQuery)}" autocomplete="off" spellcheck="false"></label>` : '';
+  const none = S.gameQuery && !list.some((g) => g.name.toLowerCase().includes(S.gameQuery.trim().toLowerCase()));
+  return `<div class="toolbar">${search}<span class="progress-text" id="games-count">${gamesCountText()}</span></div>
+    <div class="list" id="games-list">${list.map(gameRowHtml).join('')}</div>
+    <div class="empty" id="games-none" ${none ? '' : 'hidden'}>${icon('search')}<p>No game matches “<span data-q>${esc(S.gameQuery)}</span>”.</p></div>`;
+}
+
+function gamesHtml(c) {
+  return `<header class="page-head"><div class="page-icon">${icon(c.icon)}</div>
+      <div class="grow"><h1>${esc(c.name)}</h1><p>${esc(c.blurb)}</p></div>
+      <button class="btn btn-ghost btn-sm" data-act="games-refresh"><span class="lbl">${icon('rotate-ccw')}Refresh</span></button>
+      <button class="btn btn-secondary btn-sm" data-act="game-add"><span class="lbl">${icon('plus')}Add a game</span></button></header>
+    <div id="games-box">${gamesListHtml()}</div>
+    <div class="footnote">${icon('info')}<span>Lagless finds games from Steam and Epic and guesses the .exe that runs each one. If it picked the wrong one, change it. Changes start working the next time you launch the game. Every switch backs up what it changes and shows in Activity. High CPU priority needs administrator rights and applies to every program with the same file name.</span></div>`;
+}
+
+// Redraws the list in place. Keeps keyboard focus on the same control (or the search box).
+function renderGames({ animate = false } = {}) {
+  renderGamesCount();
+  if (S.cats.get(S.view)?.view !== 'games') return;
+  const box = $('#games-box');
+  if (!box) return;
+  const a = document.activeElement;
+  const gid = a?.closest?.('[data-gid]')?.dataset.gid, act = a?.dataset?.act, sw = a?.dataset?.sw;
+  const inSearch = a?.id === 'game-q', caret = inSearch ? a.selectionStart : 0;
+  box.innerHTML = gamesListHtml();
+  if (animate && !reduced()) {
+    box.querySelectorAll('.list > *').forEach((el, j) => el.style.setProperty('--j', Math.min(j, 14)));
+    box.classList.remove('entering-sub'); void box.offsetWidth; box.classList.add('entering-sub');
+    setTimeout(() => box.classList.remove('entering-sub'), 900);
+  }
+  if (inSearch) { const q = $('#game-q'); q?.focus({ preventScroll: true }); q?.setSelectionRange(caret, caret); }
+  else if (gid) focusGameCtrl(gid, act, sw);
+}
+
+function focusGameCtrl(gid, act, sw) {
+  const row = document.querySelector(`.game[data-gid="${CSS.escape(gid)}"]`);
+  if (!row) return;
+  const sel = act ? `[data-act="${act}"]${sw ? `[data-sw="${sw}"]` : ''}` : '[data-act]';
+  (row.querySelector(sel) ?? row.querySelector('[data-act]'))?.focus({ preventScroll: true });
+}
+
+function updateGameRow(id) {
+  const g = gameOf(id);
+  const el = document.querySelector(`.game[data-gid="${CSS.escape(id)}"]`);
+  if (!g || !el) return renderGames();
+  const a = document.activeElement, mine = el.contains(a);
+  const act = a?.dataset?.act, sw = a?.dataset?.sw;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = gameRowHtml(g);
+  const fresh = tmp.firstElementChild;
+  el.className = fresh.className;
+  el.innerHTML = fresh.innerHTML;
+  if (mine) focusGameCtrl(id, act, sw);
+  const c = $('#games-count');
+  if (c) c.textContent = gamesCountText();
+  renderGamesCount();
+}
+
+function renderGamesCount() {
+  const c = document.querySelector('[data-count="games"]');
+  if (!c || !S.games) return;
+  const tuned = S.games.filter((g) => gameOns(g).length).length;
+  c.textContent = S.games.length ? `${tuned}/${S.games.length}` : '';
+}
+
+async function loadGames({ force = false, quiet = false } = {}) {
+  if ((S.games && !force) || S.gamesLoading) return;
+  S.gamesLoading = true;
+  if (force) { S.games = null; renderGames(); }
+  try {
+    S.games = await invoke('games_list');
+  } catch (e) {
+    S.games = [];
+    if (!quiet) toast('err', 'Could not look for games', String(e));
+  }
+  S.gamesLoading = false;
+  renderGames({ animate: true });
+}
+
+function filterGames(q) {
+  S.gameQuery = q;
+  const w = q.trim().toLowerCase();
+  let shown = 0;
+  document.querySelectorAll('#games-list .game').forEach((r) => { r.hidden = !!w && !r.dataset.name.includes(w); if (!r.hidden) shown++; });
+  const none = $('#games-none');
+  if (none) { none.hidden = shown > 0; none.querySelector('[data-q]').textContent = q; }
+}
+
+// From Ctrl+K: open the Games page and point at the game.
+function openGame(id) {
+  S.gameQuery = '';
+  setView('games');
+  const go = () => {
+    const row = document.querySelector(`.game[data-gid="${CSS.escape(id)}"]`);
+    if (!row) return false;
+    row.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
+    row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+    (row.querySelector('.switch:not(:disabled)') ?? row.querySelector('[data-act]'))?.focus({ preventScroll: true });
+    return true;
+  };
+  if (!go()) loadGames().then(go);
+}
+
+async function toggleGame(id, k) {
+  const g = gameOf(id);
+  const key = `${id}|${k}`;
+  if (!g?.exe || S.gameBusy.has(key)) return;
+  const on = !g.state?.[k];
+  // The busy switch is disabled, which drops focus; give it back afterwards if nothing else took it.
+  const hadFocus = document.activeElement?.closest?.('[data-gid]')?.dataset.gid === id;
+  S.gameBusy.set(key, on);
+  updateGameRow(id);
+  try {
+    g.state = await invoke('game_set', { exe: g.exe, name: g.name, switch: k, on });
+    toast('ok', `${swLabel(k)} ${on ? 'on' : 'off'} for ${g.name}`, on ? 'Starts working the next time you launch the game.' : 'The original setting is back.');
+  } catch (e) {
+    toast('err', `Could not change ${g.name}`, String(e));
+  }
+  S.gameBusy.delete(key);
+  updateGameRow(id);
+  if (hadFocus && (!document.activeElement || document.activeElement === document.body)) focusGameCtrl(id, 'game-toggle', k);
+  if (S.view === 'activity') loadHistory();
+}
+
+// Turns switches on/off one by one. Returns the names of the ones that failed.
+async function setGameSwitches(exe, name, keys, on, into) {
+  const bad = [];
+  for (const k of keys) {
+    try { const st = await invoke('game_set', { exe, name, switch: k, on }); if (into) into.state = st; } catch (e) { bad.push(`${swLabel(k)}: ${e}`); }
+  }
+  return bad;
+}
+
+// Pick (or go back to) a different exe. Switches that were on move to the new exe, so nothing is
+// left behind on the old one.
+async function changeGameExe(id, reset = false) {
+  const g = gameOf(id);
+  if (!g || S.gamesBusy) return;
+  const ons = g.exe ? gameOns(g) : [];
+  // High CPU priority can only be turned off as admin. Moving it now would leave it on for the old
+  // .exe with nothing in Lagless pointing at it any more.
+  if (ons.includes('cpu') && !S.admin) {
+    toast('warn', `Can’t change the .exe for ${g.name} yet`, 'High CPU priority is on for the current .exe, and only an administrator can turn it off. Restart Lagless as administrator, or turn the other switches off and keep this .exe.');
+    return;
+  }
+  let fresh = null;
+  S.gamesBusy = true;
+  try {
+    fresh = await invoke(reset ? 'game_reset_exe' : 'game_pick_exe', { id });
+  } catch (e) {
+    toast('err', `Could not change the .exe for ${g.name}`, String(e));
+  } finally { S.gamesBusy = false; }
+  if (!fresh) return; // cancelled
+  const same = (fresh.exe ?? '').toLowerCase() === (g.exe ?? '').toLowerCase();
+  const old = { ...g };
+  Object.assign(g, fresh);
+  if (same || !ons.length) {
+    updateGameRow(id);
+    if (!same) toast('ok', `${g.name} now uses ${exeFile(g.exe)}`);
+    return;
+  }
+  S.gamesBusy = true;
+  const t = toast('info', `Moving ${plural(ons.length, 'switch', 'switches')} to ${exeFile(g.exe)}…`, '', 0);
+  const bad = await setGameSwitches(old.exe, old.name, ons, false);
+  if (g.found) bad.push(...await setGameSwitches(g.exe, g.name, ons, true, g));
+  t.close();
+  S.gamesBusy = false;
+  updateGameRow(id);
+  if (bad.length) toast('warn', `${g.name} now uses ${exeFile(g.exe)}`, `Some switches didn’t move:\n${bad.join('\n')}`);
+  // The new .exe isn't there, so the switches were only turned off on the old one.
+  else if (!g.found) toast('warn', `${plural(ons.length, 'switch', 'switches')} turned off for ${g.name}`, `${g.exe ? `${exeFile(g.exe)} isn’t there` : 'Lagless found no .exe for it'}, so they couldn’t move. Pick the game’s .exe, then turn them on again.`);
+  else toast('ok', `${g.name} now uses ${exeFile(g.exe)}`, `${plural(ons.length, 'switch', 'switches')} moved with it.`);
+  if (S.view === 'activity') loadHistory();
+}
+
+async function addGame() {
+  if (S.gamesBusy) return;
+  S.gamesBusy = true;
+  let g = null;
+  try { g = await invoke('game_add'); } catch (e) { toast('err', 'Could not add the game', String(e)); } finally { S.gamesBusy = false; }
+  if (!g) return;
+  S.games = [...(S.games ?? []), g].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  S.gameQuery = '';
+  renderGames();
+  openGame(g.id);
+  toast('ok', `${g.name} added`, 'Turn on the switches you want for it.');
+}
+
+async function removeGame(id) {
+  const g = gameOf(id);
+  if (!g || g.source !== 'added' || S.gamesBusy) return;
+  const ons = g.exe ? gameOns(g) : [];
+  const r = await dialog({
+    title: `Remove ${g.name}?`,
+    html: ons.length
+      ? `<p>Lagless first turns off ${ons.length > 1 ? `the ${ons.length} switches that are on` : 'the switch that is on'} and puts the original settings back, then removes it from the list.</p>`
+      : '<p>It is only removed from this list. Nothing on your PC changes.</p>',
+    ok: 'Remove',
+  });
+  if (r !== 'ok') return;
+  S.gamesBusy = true;
+  try {
+    const bad = await setGameSwitches(g.exe, g.name, ons, false, g);
+    if (bad.length) { updateGameRow(id); toast('err', `${g.name} was not removed`, `Turn these off first:\n${bad.join('\n')}`); return; }
+    await invoke('game_remove', { id });
+    S.games = S.games.filter((x) => x.id !== id);
+    renderGames();
+    $('#view [data-act="game-add"]')?.focus({ preventScroll: true });
+    toast('ok', `${g.name} removed`);
+  } catch (e) {
+    toast('err', `Could not remove ${g.name}`, String(e));
+  } finally { S.gamesBusy = false; }
+}
+
 // ---------------------------------------------------------------- drivers
 // Windows can't report the newest version for every device, so age is the signal:
 // graphics drivers older than ~3 months, everything else older than a year, get flagged.
@@ -1120,6 +1512,148 @@ async function loadDrivers(force = false) {
   if (n && !force) toast('warn', `${n} driver update${n > 1 ? 's' : ''} suggested`, 'Open Drivers in the sidebar to get them.', 7000);
 }
 
+// ---------------------------------------------------------------- Lag Doctor
+// One read-only scan (doctor_scan) for setup problems that cost more FPS than any tweak. Fixes that
+// map to a tweak go through the normal apply path (backups, Activity); the rest open Windows
+// settings or another page.
+const DOC_ST = {
+  bad: ['x', 'var(--t-red)', 'advanced', 'Costs FPS'],
+  warn: ['triangle-alert', 'var(--warn)', 'moderate', 'Worth fixing'],
+  info: ['info', 'var(--info)', 'info', 'Good to know'],
+  unknown: ['minus', 'var(--faint)', '', "Couldn't check"],
+  ok: ['check', 'var(--t-green)', 'safe', 'Looks good'],
+};
+const DOC_CHECKS = [['monitor', 'Refresh rate'], ['memory-stick', 'RAM speed (XMP/EXPO)'], ['zap', 'Power plan'], ['gamepad-2', 'Game Mode'], ['layers', 'GPU scheduling'], ['hard-drive', 'Free space'],
+  ['download', 'Graphics driver'], ['power', 'Pending restart'], ['battery-charging', 'Battery'], ['shield', 'Memory Integrity'], ['activity', 'Background apps']];
+const docProblems = () => (S.doctor?.findings ?? []).filter((f) => f.status === 'bad' || f.status === 'warn');
+
+function doctorHeroHtml() {
+  const busy = S.doctorBusy, d = S.doctor, probs = docProblems();
+  const bad = probs.some((f) => f.status === 'bad');
+  const tone = !d ? 'var(--accent)' : bad ? 'var(--t-red)' : probs.length ? 'var(--warn)' : 'var(--t-green)';
+  let title, sub;
+  if (!d) {
+    title = busy ? 'Scanning your PC…' : 'Find what is costing you FPS';
+    sub = busy ? 'Checking display, memory, power, drivers and background apps. This takes a few seconds.' : "One scan checks what tweaks can't fix: refresh rate, RAM speed, power plan, drivers and more. It only reads settings.";
+  } else {
+    const n = probs.length;
+    title = n ? `<span class="doc-n" style="color:${tone}">${n}</span> thing${n > 1 ? 's are' : ' is'} costing you FPS` : 'No problems found';
+    sub = `${n ? (n > 1 ? 'Fix them below, worst first.' : 'Fix it below.') : 'Your setup looks ready for gaming.'} ${d.findings.length} checks in ${(d.ms / 1000).toFixed(1)} s.`;
+  }
+  const btn = busy
+    ? `<span class="lbl"><span class="spinner"></span>Scanning…</span>`
+    : `<span class="lbl">${icon(d ? 'rotate-ccw' : 'stethoscope')}${d ? 'Scan again' : 'Scan my PC'}</span>`;
+  return `<div class="drv-ic tint doc-mark" style="--c:${tone}">${icon(d && !probs.length ? 'check' : 'stethoscope')}</div>
+    <div class="grow"><div class="hero-kicker">Lag Doctor</div><h2>${title}</h2><p>${esc(sub)}</p></div>
+    <button class="btn ${d && !busy ? 'btn-secondary' : 'btn-primary'}" data-act="doctor-scan" ${busy ? 'disabled' : ''}>${btn}</button>
+    <span class="doc-sweep" aria-hidden="true"></span>`;
+}
+
+function doctorFixHtml(f) {
+  const x = f.fix;
+  if (!x) return '';
+  if (x.kind === 'tweak') {
+    const t = tw(x.id);
+    if (!t || !fits(t)) return '';
+    const busy = S.busy.has(t.id);
+    return `<button class="btn btn-primary btn-sm" data-act="doctor-fix" ${busy ? 'disabled' : ''} aria-label="${esc(x.label)}: ${esc(t.name)}">
+      <span class="lbl">${busy ? '<span class="spinner"></span>Fixing…' : `${icon('zap')}${esc(x.label)}`}</span></button>
+      <span class="state-label">${esc(t.name)}</span>`;
+  }
+  const ic = { open: 'external-link', view: 'chevron-right', reboot: 'rotate-ccw' }[x.kind] ?? 'chevron-right';
+  return `<button class="btn btn-secondary btn-sm" data-act="doctor-fix"><span class="lbl">${icon(ic)}${esc(x.label)}</span></button>`;
+}
+
+function doctorRowHtml(f) {
+  const [ic, color, badge, label] = DOC_ST[f.status] ?? DOC_ST.unknown;
+  return `<article class="row fx drow doc-row st-${esc(f.status)}" data-fid="${esc(f.id)}">
+    <div class="drv-ic tint" style="--c:${color}">${icon(ic)}</div>
+    <div class="row-main">
+      <div class="row-title"><h3>${esc(f.title)}</h3><span class="badge ${badge}">${label}</span></div>
+      <p class="row-desc">${esc(f.text)}</p>
+    </div>
+    <div class="row-ctrl">${doctorFixHtml(f)}</div>
+  </article>`;
+}
+
+function doctorBodyHtml() {
+  const d = S.doctor;
+  if (!d && S.doctorBusy) return `<div class="list">${[1, 2, 3, 4].map(() => `<div class="row"><div><div class="skeleton" style="width:40%"></div><div class="skeleton" style="width:70%;margin-top:10px;height:10px"></div></div><div></div></div>`).join('')}</div>`;
+  if (!d) return `<div class="section-title"><h2>What it checks</h2></div><div class="doc-checks">${DOC_CHECKS.map(([ic, n]) => `<span class="doc-chip">${icon(ic)}${n}</span>`).join('')}</div>`;
+  const of = (...st) => d.findings.filter((f) => st.includes(f.status)).sort((a, b) => st.indexOf(a.status) - st.indexOf(b.status));
+  const part = (title, sub, list) => list.length ? `<div class="section-title"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div><div class="list">${list.map(doctorRowHtml).join('')}</div>` : '';
+  return part('Costing you FPS', 'Worst first. Fixes Lagless can make are backed up like any tweak.', of('bad', 'warn')) +
+    part('Good to know', '', of('info', 'unknown')) +
+    part('Looks good', '', of('ok'));
+}
+
+function doctorHtml(c) {
+  return `<header class="page-head"><div class="page-icon">${icon(c.icon)}</div>
+      <div class="grow"><h1>${esc(c.name)}</h1><p>${esc(c.blurb)}</p></div></header>
+    <section class="card doc-hero fx ${S.doctorBusy ? 'scanning' : ''}" id="doc-hero">${doctorHeroHtml()}</section>
+    <div id="doc-box">${doctorBodyHtml()}</div>
+    <div class="footnote">${icon('info')}<span>The scan only reads settings. Fixes for Game Mode, GPU scheduling and the power plan use the same switches as their tweak pages, so they are backed up and show in Activity. Monitor, BIOS and security settings stay your call.</span></div>`;
+}
+
+// Updates the page in place (keeps focus on the Scan button across a re-render).
+function renderDoctor({ animate = false } = {}) {
+  renderDoctorBadge();
+  if (S.cats.get(S.view)?.view !== 'doctor') return;
+  const hero = $('#doc-hero'), box = $('#doc-box');
+  if (!hero || !box) return;
+  const refocus = hero.contains(document.activeElement) || box.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+  const fid = document.activeElement?.closest?.('[data-fid]')?.dataset.fid;
+  hero.classList.toggle('scanning', S.doctorBusy);
+  hero.innerHTML = doctorHeroHtml();
+  box.innerHTML = doctorBodyHtml();
+  if (animate && !reduced()) {
+    box.querySelectorAll('.list > *, .doc-checks > *').forEach((el, j) => el.style.setProperty('--j', Math.min(j, 14)));
+    box.classList.remove('entering-sub'); void box.offsetWidth; box.classList.add('entering-sub');
+    setTimeout(() => box.classList.remove('entering-sub'), 900);
+  }
+  if (refocus === 'doctor-scan') hero.querySelector('[data-act="doctor-scan"]')?.focus({ preventScroll: true });
+  else if (fid) (box.querySelector(`[data-fid="${CSS.escape(fid)}"] [data-act]`) ?? hero.querySelector('[data-act="doctor-scan"]'))?.focus({ preventScroll: true });
+}
+
+function renderDoctorBadge() {
+  const c = document.querySelector('[data-count="doctor"]');
+  if (!c) return;
+  const n = docProblems().length;
+  c.innerHTML = n ? `<span class="notif" title="${n} thing${n > 1 ? 's' : ''} costing FPS">${n}</span>` : S.doctor ? `<span class="ok-dot" title="No problems found"></span>` : '';
+}
+
+async function scanDoctor() {
+  if (S.doctorBusy) return;
+  S.doctorBusy = true;
+  renderDoctor();
+  try {
+    S.doctor = await invoke('doctor_scan');
+  } catch (e) {
+    toast('err', 'Scan failed', String(e));
+  }
+  S.doctorBusy = false;
+  renderDoctor({ animate: true });
+}
+
+async function doctorFix(fid) {
+  const f = S.doctor?.findings.find((x) => x.id === fid);
+  const x = f?.fix;
+  if (!x) return;
+  if (x.kind === 'open') return invoke('open_target', { target: x.target }).catch((err) => toast('err', 'Could not open settings', String(err)));
+  if (x.kind === 'view') return setView(x.view);
+  if (x.kind === 'reboot') return rebootNow();
+  const t = x.kind === 'tweak' ? tw(x.id) : null;
+  if (!t || S.busy.has(t.id) || !fits(t)) return;
+  // Already on in Lagless (e.g. waiting for a restart): never let Fix switch it off.
+  if (S.status[t.id] === 'applied') { toast('info', `${t.name} is already on`, t.reboot ? 'Restart your PC so it takes effect.' : 'Scan again to check.'); return; }
+  if (!(await confirmRisk(t)) || !(await maybeRestorePoint())) return;
+  const op = runOp(t.id, 'apply'); // marks the tweak busy right away
+  renderDoctor();
+  const res = await op;
+  renderDoctor();
+  if (res.ok) scanDoctor();
+}
+
 // ---------------------------------------------------------------- BIOS view
 const yesNo = (v, on = 'On', off = 'Off') => (v === true ? `<span class="badge safe">${on}</span>` : v === false ? `<span class="badge">${off}</span>` : `<span class="badge">${S.admin ? 'Unknown' : 'Needs admin'}</span>`);
 
@@ -1163,7 +1697,7 @@ function biosHtml(c) {
       <button class="btn btn-secondary" data-act="bios-reboot"><span class="lbl">${icon('power')}Restart into BIOS</span></button></header>
     <div class="grid grid-2" id="bios-cards">${biosCardsHtml()}</div>
     <div class="section-title"><h2>What to check in BIOS setup</h2><p>Windows can't change these. Names vary by motherboard vendor.</p></div>
-    <div class="list">${infos.map((t, i) => `<article class="row fx"><div class="row-main"><div class="row-title"><span class="badge">${i + 1}</span><h3>${esc(t.name)}</h3></div><p class="row-desc">${esc(t.desc)}</p></div><div></div></article>`).join('')}</div>`;
+    <div class="list">${infos.map((t, i) => `<article class="row fx ${fits(t) ? '' : 'is-na'}"><div class="row-main"><div class="row-title"><span class="badge">${i + 1}</span><h3>${esc(t.name)}</h3>${needBadge(t)}</div><p class="row-desc">${esc(t.desc)}</p></div><div></div></article>`).join('')}</div>`;
 }
 
 async function loadBios() {
@@ -1181,26 +1715,319 @@ async function loadBios() {
 // ---------------------------------------------------------------- activity
 function activityShell() {
   return `<header class="page-head"><div class="page-icon">${icon('history')}</div>
-      <div class="grow"><h1>Activity</h1><p>Everything Lagless applied, reverted or ran on this PC, newest first.</p></div>
+      <div class="grow"><h1>Activity</h1><p>Everything Lagless applied, reverted or ran on this PC, grouped by session. Undo a whole session in one go.</p></div>
+      <button class="btn btn-ghost btn-sm" data-act="revert-all"><span class="lbl">${icon('undo-2')}Revert everything</span></button>
       <button class="btn btn-ghost btn-sm" data-act="clear-history"><span class="lbl">${icon('trash-2')}Clear log</span></button></header>
-    <div class="card" id="history"><div class="skeleton" style="width:70%"></div></div>`;
+    <section class="card profile-card" aria-labelledby="profile-h"><div class="profile-icon">${icon('file-down')}</div>
+      <div class="grow"><h2 id="profile-h">Profiles</h2><p>Save the tweaks you have on to a file. Load it on another PC or after a fresh Windows install.</p></div>
+      <button class="btn btn-ghost btn-sm" data-act="profile-import"><span class="lbl">${icon('file-up')}Import profile</span></button>
+      <button class="btn btn-secondary btn-sm" data-act="profile-export"><span class="lbl">${icon('file-down')}Export profile</span></button></section>
+    <div id="history"><div class="card"><div class="skeleton" style="width:70%"></div></div></div>`;
+}
+
+// Sessions: entries logged by one run of Lagless share `s` (its start time). Older entries
+// (s = 0) are split wherever there is a gap of more than 30 minutes. `h` is newest first.
+function historySessions(h) {
+  const out = [];
+  let cur = null;
+  h.forEach((e, i) => {
+    const s = e.s || 0;
+    const same = cur && (s ? cur.s === s : !cur.s && h[i - 1].t - e.t <= 1800);
+    if (!same) { cur = { s, entries: [] }; out.push(cur); }
+    cur.entries.push(e);
+  });
+  for (const g of out) g.start = g.s || g.entries.at(-1).t;
+  return out;
+}
+
+const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const clock = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function whenLabel(sec) {
+  const d = new Date(sec * 1000), now = new Date();
+  const ago = Math.round((dayStart(now) - dayStart(d)) / 86400000);
+  const day = ago === 0 ? 'Today' : ago === 1 ? 'Yesterday'
+    : d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+  return `${day} ${clock(d)}`;
+}
+
+// What undoing sessions `from`..`to` (indexes into S.hist, 0 = newest) would revert. A tweak belongs
+// to the session that last applied it, and only counts if Lagless still has it applied.
+// `todo` is newest first, the reverse of the order the tweaks were applied.
+function undoPlan(from, to) {
+  const latest = new Map(); // tweak id -> session index of its newest successful apply/revert
+  const todo = [], later = [], fixed = [], games = [];
+  S.hist.forEach((g, gi) => {
+    const mine = gi >= from && gi <= to;
+    for (const e of g.entries) {
+      const t = tw(e.id);
+      if (!t || !isToggle(t)) {
+        // Per-game switches live on the Games page; actions and cleaners can't be undone.
+        const into = e.id.startsWith('game:') ? games : fixed;
+        if (mine && e.ok && e.op !== 'revert' && !into.includes(e.name)) into.push(e.name);
+        continue;
+      }
+      if (!e.ok || !['apply', 'revert'].includes(e.op)) continue;
+      const first = !latest.has(e.id);
+      if (first) latest.set(e.id, { gi, op: e.op });
+      if (!mine || e.op !== 'apply') continue;
+      if (first && S.applied?.has(e.id)) todo.push(e.id);
+      else if (first || !(latest.get(e.id).op === 'apply' && latest.get(e.id).gi >= from && latest.get(e.id).gi <= to)) {
+        if (!later.includes(e.id)) later.push(e.id);
+      }
+    }
+  });
+  return { todo, later: later.filter((id) => !todo.includes(id)), fixed, games };
+}
+
+function historyHtml() {
+  const op = { apply: ['safe', 'Applied'], revert: ['info', 'Reverted'], run: ['', 'Ran'] };
+  return S.hist.map((g, gi) => {
+    const n = g.entries.length;
+    const mine = undoPlan(gi, gi).todo.length;
+    const since = gi > 0 ? undoPlan(0, gi).todo.length : 0;
+    const when = whenLabel(g.start);
+    const startDay = dayStart(new Date(g.start * 1000));
+    const rows = g.entries.map((e) => {
+      const [cls, label] = op[e.op] ?? ['', e.op];
+      const d = new Date(e.t * 1000);
+      const time = dayStart(d) === startDay ? clock(d) : d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      return `<div class="hrow"><time datetime="${d.toISOString()}" title="${esc(d.toLocaleString())}">${esc(time)}</time>
+        <span><span class="badge ${e.ok ? cls : 'advanced'}">${e.ok ? label : 'Failed'}</span></span>
+        <div><div class="hname">${esc(e.name)}</div>${e.msg ? `<div class="hmsg">${esc(e.msg)}</div>` : ''}</div></div>`;
+    }).join('');
+    return `<section class="card hsession" data-gi="${gi}" data-key="${g.start}" aria-labelledby="hs-${gi}">
+      <div class="hs-head"><div class="grow"><h2 id="hs-${gi}" tabindex="-1">${esc(when)}${g.s && g.s === S.session ? '<span class="badge info">This session</span>' : ''}</h2>
+        <p>${n} change${n > 1 ? 's' : ''} · ${mine ? `${mine} to undo` : 'Nothing left to undo'}</p></div>
+        ${since > mine ? `<button class="btn btn-ghost btn-sm" data-act="undo-since"><span class="lbl">${icon('history')}Undo everything since ${esc(startDay === dayStart(new Date()) ? clock(new Date(g.start * 1000)) : when)}</span></button>` : ''}
+        ${mine ? `<button class="btn btn-secondary btn-sm" data-act="undo-session"><span class="lbl">${icon('undo-2')}Undo this session</span></button>` : ''}</div>
+      <div class="history">${rows}</div></section>`;
+  }).join('');
 }
 
 async function loadHistory() {
   const box = $('#history');
+  if (!box) return;
+  // Keep keyboard focus on the same session when the list redraws.
+  const f = document.activeElement;
+  const fKey = f?.closest?.('#history [data-key]')?.dataset.key, fAct = f?.dataset?.act;
   try {
-    const h = await invoke('history');
-    if (!h.length) { box.innerHTML = `<div class="empty">${icon('activity')}<p>No activity yet. Changes you make show up here.</p></div>`; return; }
-    const op = { apply: ['safe', 'Applied'], revert: ['info', 'Reverted'], run: ['', 'Ran'] };
-    box.innerHTML = `<div class="history">${h.map((e) => {
-      const [cls, label] = op[e.op] ?? ['', e.op];
-      return `<div class="hrow"><time>${new Date(e.t * 1000).toLocaleString()}</time>
-        <span><span class="badge ${e.ok ? cls : 'advanced'}">${e.ok ? label : 'Failed'}</span></span>
-        <div><div class="hname">${esc(e.name)}</div>${e.msg ? `<div class="hmsg">${esc(e.msg)}</div>` : ''}</div></div>`;
-    }).join('')}</div>`;
+    const [h, ids] = await Promise.all([invoke('history'), invoke('applied_by_app')]);
+    S.applied = new Set(ids);
+    S.hist = historySessions(h);
+    if (!$('#history')) return;
+    if (!h.length) { box.innerHTML = `<div class="card"><div class="empty">${icon('activity')}<p>No activity yet. Changes you make show up here.</p></div></div>`; return; }
+    box.innerHTML = historyHtml();
+    if (fKey !== undefined) {
+      const sec = box.querySelector(`[data-key="${fKey}"]`);
+      (sec?.querySelector(`[data-act="${fAct}"]`) ?? sec?.querySelector('h2'))?.focus({ preventScroll: true });
+    }
   } catch (e) {
-    box.innerHTML = `<p style="color:var(--danger)">${esc(e)}</p>`;
+    box.innerHTML = `<div class="card"><p style="color:var(--danger)">${esc(e)}</p></div>`;
   }
+}
+
+// Undo one session (from === to) or a session and everything after it (from = 0).
+async function undoSessions(from, to) {
+  if (S.undoBusy || !S.hist[to]) return;
+  const { todo, later, fixed, games } = undoPlan(from, to);
+  const when = whenLabel(S.hist[to].start);
+  if (!todo.length) { toast('ok', 'Nothing to undo', 'None of these changes are still on.'); return; }
+  const few = (names) => names.length > 3 ? `${names.slice(0, 3).map(esc).join(', ')} and ${names.length - 3} more` : names.map(esc).join(', ');
+  const notes = [];
+  if (later.length) notes.push(`${later.length} tweak${later.length > 1 ? 's were' : ' was'} already turned off or changed again later (${few(later.map((id) => tw(id).name))}).`);
+  if (fixed.length) notes.push(`${fixed.length} one-off action${fixed.length > 1 ? 's' : ''} can't be undone here (${few(fixed)}).`);
+  if (games.length) notes.push(`Game switches stay as they are; turn them off on the Games page (${few(games)}).`);
+  const r = await dialog({
+    title: from === to ? `Undo the session from ${when}?` : `Undo everything since ${when}?`,
+    html: `<p>${todo.length} tweak${todo.length > 1 ? 's' : ''} will be turned off and their original values restored, newest first.</p>${listHtml(todo)}${notes.length ? `<p style="color:var(--muted)">Left as is: ${notes.join(' ')}</p>` : ''}`,
+    ok: `Undo ${todo.length}`,
+  });
+  if (r !== 'ok') return;
+  S.undoBusy = true;
+  try { await batch(todo, 'revert', 'Undo'); } finally { S.undoBusy = false; }
+}
+
+// ---------------------------------------------------------------- profiles
+// A profile is the list of tweaks Lagless has on, plus startup choices and the theme, in a small
+// .lagless file. Import shows what would change first and never turns anything off.
+const appliedToggles = async () => (await invoke('applied_by_app')).filter((id) => S.tweaks.has(id) && isToggle(tw(id)));
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+async function exportProfile() {
+  if (S.profileBusy) return;
+  const ids = await appliedToggles().catch(() => []);
+  if (!ids.length) { toast('info', 'Nothing to export yet', 'Turn on some tweaks first. A profile saves the ones Lagless turned on.'); return; }
+  const d = new Date();
+  const name = `Lagless ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const wait = dialog({
+    tone: 'info',
+    title: 'Export a profile',
+    html: `<p>Saves the ${plural(ids.length, 'tweak')} Lagless turned on, your startup app choices and your theme to <b>Documents\\Lagless</b>.</p>
+      <label class="field-label" for="profile-name">File name</label>
+      <input type="text" id="profile-name" class="field" maxlength="60" value="${esc(name)}" spellcheck="false" autocomplete="off">`,
+    ok: 'Export',
+  });
+  const field = $('#profile-name');
+  field.focus(); field.select();
+  if ((await wait) !== 'ok') return;
+  S.profileBusy = true;
+  try {
+    const path = await invoke('export_profile', { name: field.value.trim(), theme: currentTheme() });
+    toast('ok', 'Profile saved', path);
+  } catch (e) {
+    toast('err', 'Could not save the profile', String(e));
+  } finally { S.profileBusy = false; }
+}
+
+// Import preview pieces. Names and ids from the file are always escaped.
+const detailsList = (label, items) => items.length
+  ? `<details class="imp-more"><summary>${label} (${items.length})</summary><ul>${items.join('')}</ul></details>` : '';
+const impCheck = (id, label, on = true) => `<label class="imp-check"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span>${label}</span></label>`;
+
+async function importProfile() {
+  if (S.profileBusy) return;
+  S.profileBusy = true;
+  let p;
+  try { p = await invoke('import_profile'); } catch (e) { toast('err', 'Could not import the profile', String(e)); }
+  S.profileBusy = false;
+  if (!p) return; // cancelled, or the error toast already showed
+  const loading = toast('info', 'Reading the profile…', 'Checking which tweaks are already on.', 0);
+  const wantOff = (p.startup ?? []).filter((e) => !e.enabled);
+  try {
+    // Fresh status for just these tweaks, so the preview is right even before the full scan is done.
+    const [st, list] = await Promise.all([
+      p.ids.length ? invoke('get_status', { scripts: true, ids: p.ids }) : {},
+      wantOff.length ? invoke('startup_list').catch(() => []) : [],
+    ]);
+    Object.assign(S.status, st);
+    p.startupOff = list.filter((e) => e.enabled && wantOff.some((w) => w.source === e.source && w.name === e.name));
+  } catch { p.startupOff = []; }
+  loading.close();
+
+  const on = p.ids.filter((id) => S.status[id] === 'applied');
+  const skip = p.ids.filter((id) => !on.includes(id) && !counted(id));
+  const rest = p.ids.filter((id) => !on.includes(id) && !skip.includes(id));
+  const adv = rest.filter((id) => tw(id).risk === 'advanced');
+  const todo = rest.filter((id) => !adv.includes(id));
+  const theme = THEMES.find((t) => t.id === p.theme && t.id !== currentTheme());
+  const nameLi = (id) => `<li>${esc(tw(id).name)} <span style="color:var(--faint)">· ${RISK[tw(id).risk]}</span></li>`;
+  const whyLi = (id) => `<li>${esc(tw(id).name)} <span style="color:var(--faint)">· ${esc(missingNeed(tw(id)) ? NEEDS[missingNeed(tw(id))]?.[1] ?? 'Not for this PC' : 'Not available on this PC')}</span></li>`;
+  const made = p.created ? new Date(p.created * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const from = `<p>From <b>${esc(p.file)}</b>${p.version ? `, made with Lagless ${esc(p.version)}` : ''}${made ? ` on ${esc(made)}` : ''}.</p>`;
+  if (!todo.length && !adv.length && !p.startupOff.length && !theme) {
+    await dialog({
+      tone: 'ok', title: 'Nothing to change',
+      html: `${from}<p>${on.length ? 'Everything in this profile that fits this PC is already on.' : 'None of the tweaks in this profile fit this PC.'}</p>${detailsList('Already on', on.map(nameLi))}${detailsList('Not for this PC', skip.map(whyLi))}${detailsList('Unknown to this version', p.unknown.map((x) => `<li>${esc(x)}</li>`))}`,
+      ok: 'OK', cancel: 'Close',
+    });
+    return;
+  }
+  const html = `${from}
+    ${todo.length ? `<h3 class="imp-h">Turns on (${todo.length})</h3><ul>${todo.map(nameLi).join('')}</ul>` : ''}
+    ${adv.length ? impCheck('imp-adv', `Also turn on ${plural(adv.length, 'advanced tweak')}: ${adv.map((id) => esc(tw(id).name)).join(', ')}`, false) : ''}
+    ${p.startupOff.length ? impCheck('imp-startup', `Stop ${plural(p.startupOff.length, 'app')} starting with Windows: ${p.startupOff.map((e) => esc(e.name.replace(/\.lnk$/i, ''))).join(', ')}`) : ''}
+    ${theme ? impCheck('imp-theme', `Use its theme (${esc(theme.name)})`) : ''}
+    ${detailsList('Already on', on.map(nameLi))}
+    ${detailsList('Not for this PC, skipped', skip.map(whyLi))}
+    ${detailsList('Unknown to this version, skipped', p.unknown.map((x) => `<li>${esc(x)}</li>`))}
+    <p class="imp-note">Tweaks you have on that aren’t in the profile stay on.</p>`;
+  const r = await dialog({ tone: 'info', title: 'Import this profile?', html, ok: 'Import' });
+  if (r !== 'ok') return;
+  const ids = [...todo, ...($('#imp-adv')?.checked ? adv : [])];
+  const offs = $('#imp-startup')?.checked ? p.startupOff : [];
+  const useTheme = theme && $('#imp-theme')?.checked;
+  if (ids.length && !(await maybeRestorePoint())) return;
+  if (useTheme) applyTheme(theme.id);
+  if (ids.length) await batch(ids, 'apply', 'Import profile');
+  if (offs.length) {
+    let bad = [];
+    for (const e of offs) {
+      try { await invoke('startup_set', { source: e.source, name: e.name, enabled: false }); } catch (err) { bad.push(`${e.name}: ${err}`); }
+    }
+    S.startup = null; // re-read next time the Startup page opens
+    if (S.cats.get(S.view)?.view === 'startup') loadStartup(true);
+    toast(bad.length ? 'warn' : 'ok', `Startup apps: ${offs.length - bad.length} of ${offs.length} turned off`, bad.join('\n'));
+  } else if (!ids.length && useTheme) {
+    toast('ok', `Theme changed to ${theme.name}`);
+  }
+}
+
+// ---------------------------------------------------------------- updates
+// Checked quietly at most once a day (the answer is cached in localStorage). A failed check says
+// nothing unless the user asked for it.
+const UPDATE_KEY = 'lagless-update';
+async function checkUpdate({ manual = false } = {}) {
+  let r = null;
+  if (!manual && window.__TAURI__) {
+    try {
+      const c = JSON.parse(localStorage.getItem(UPDATE_KEY) || 'null');
+      const age = Date.now() - (c?.t ?? 0);
+      if (age >= 0 && age < 864e5 && c.r?.current === S.version) r = c.r;
+    } catch {}
+  }
+  if (!r) {
+    const wait = manual ? toast('info', 'Checking for updates…', '', 0) : null;
+    try { r = await invoke('check_update'); } catch {
+      wait?.close();
+      if (manual) toast('warn', 'Could not check for updates', 'GitHub could not be reached. Try again later.');
+      return;
+    }
+    wait?.close();
+    try { localStorage.setItem(UPDATE_KEY, JSON.stringify({ t: Date.now(), r })); } catch {}
+  }
+  S.update = r.newer ? r : null;
+  if (manual) {
+    S.updateLater = false;
+    if (!S.update) toast('ok', 'You’re up to date', `Lagless ${S.version} is the latest version.`);
+  }
+  renderBanners();
+}
+
+// Release notes are Markdown; show them as plain text with light touches (headings, bullets).
+function notesHtml(md) {
+  const out = [];
+  for (const raw of String(md ?? '').split('\n')) {
+    const line = raw.replace(/\*\*|__|`/g, '').trimEnd();
+    if (/^\s*```/.test(raw) || !line.trim()) continue;
+    const h = line.match(/^#{1,6}\s+(.*)/);
+    const li = line.match(/^\s*[-*]\s+(.*)/);
+    if (h) out.push(`<h3 class="imp-h">${esc(h[1])}</h3>`);
+    else if (li) out.push(`<p class="note-li">• ${esc(li[1])}</p>`);
+    else out.push(`<p>${esc(line)}</p>`);
+  }
+  return `<div class="notes">${out.join('') || '<p>No release notes.</p>'}</div>`;
+}
+
+async function showUpdateNotes() {
+  const u = S.update;
+  if (!u) return;
+  const r = await dialog({ tone: 'info', title: `What’s new in Lagless ${u.latest}`, html: notesHtml(u.notes), ok: 'Update now', cancel: 'Close' });
+  if (r === 'ok') runUpdate();
+}
+
+async function runUpdate() {
+  if (!S.update) return;
+  if (S.busy.size) { toast('warn', 'Lagless is still applying changes', 'Wait until it’s done, then update.'); return; }
+  // A downloaded Lagless.exe run from elsewhere: the installer would add a second copy and leave
+  // this one old, so send the user to the release page for the new exe instead.
+  if (S.update.installed === false) {
+    const d = await dialog({
+      tone: 'info',
+      title: `Download Lagless ${S.update.latest}`,
+      html: '<p>This copy of Lagless runs from a downloaded file, so it can’t replace itself. Download the new Lagless.exe from the release page and use it in place of this one.</p><p>Your tweaks and backups stay as they are.</p>',
+      ok: 'Open release page',
+    });
+    if (d === 'ok') invoke('open_target', { target: S.update.url }).catch((err) => toast('err', 'Could not open the page', String(err)));
+    return;
+  }
+  const r = await dialog({
+    tone: 'info',
+    title: `Update to Lagless ${S.update.latest}?`,
+    html: '<p>Lagless closes, and a PowerShell window downloads the new version from GitHub, checks it and installs it. Lagless opens again when it’s done.</p><p>Your tweaks and backups stay as they are.</p>',
+    ok: 'Update',
+  });
+  if (r !== 'ok') return;
+  try { await invoke('run_update'); } catch (e) { toast('err', 'Could not start the update', String(e)); }
 }
 
 // ---------------------------------------------------------------- palette
@@ -1219,6 +2046,11 @@ async function revertAll() {
   if (!ids.length) { toast('ok', 'Nothing to revert', 'Lagless has not changed anything that is still active.'); return; }
   return revertIds(ids, 'every Lagless change');
 }
+async function rebootNow() {
+  const r = await dialog({ title: 'Restart now?', html: '<p>Save your work first. Windows restarts in 5 seconds.</p>', ok: 'Restart', danger: true });
+  if (r !== 'ok') return;
+  try { await invoke('reboot', { firmware: false }); } catch (err) { toast('err', 'Could not restart', String(err)); }
+}
 async function biosReboot() {
   const r = await dialog({ title: 'Restart into BIOS setup?', html: '<p>Save your work first. Windows restarts in 5 seconds and opens your UEFI firmware settings.</p>', ok: 'Restart to BIOS', danger: true });
   if (r !== 'ok') return;
@@ -1231,12 +2063,17 @@ function palEntries() {
   const acts = [
     { key: 'act:revert-all', name: 'Revert every Lagless change', sub: 'Asks before undoing anything', icon: 'undo-2', keys: 'undo reset revert all original defaults', run: revertAll },
     { key: 'act:restore-point', name: 'Create a restore point', sub: 'Windows System Restore snapshot', icon: 'history', keys: 'backup snapshot system restore point', run: createRestorePoint },
+    { key: 'act:doctor-scan', name: 'Scan for lag', sub: 'Lag Doctor checks your setup', icon: 'stethoscope', keys: 'lag doctor scan problems check health refresh rate hz monitor xmp expo ram fps', run: () => { setView('doctor'); scanDoctor(); } },
+    { key: 'act:profile-export', name: 'Export profile', sub: 'Save your tweaks to a file', icon: 'file-down', keys: 'profile export save backup share file', run: exportProfile },
+    { key: 'act:profile-import', name: 'Import profile', sub: 'Load tweaks from a .lagless file', icon: 'file-up', keys: 'profile import load restore file', run: importProfile },
+    { key: 'act:update-check', name: 'Check for Lagless updates', sub: `You have Lagless ${S.version}`, icon: 'circle-arrow-up', keys: 'update updates upgrade new version release download', run: () => checkUpdate({ manual: true }) },
     { key: 'act:bios-reboot', name: 'Restart into BIOS', sub: 'Opens your UEFI firmware settings', icon: 'power', keys: 'bios uefi firmware reboot restart setup', run: biosReboot },
   ];
   const cur = currentTheme();
   const themes = THEMES.map((t) => ({ key: `theme:${t.id}`, name: `Theme: ${t.name}`, sub: t.id === cur ? 'Current theme' : 'Change the look', icon: 'palette', keys: 'theme themes color colour look style', run: () => applyTheme(t.id) }));
   const cats = S.catalog.categories.map((c) => ({ key: `cat:${c.id}`, name: c.name, sub: S.catGroup.get(c.id) ?? 'Category', icon: c.icon, keys: '', run: () => setView(c.id) }));
-  return { pages, acts, themes, cats };
+  const games = (S.games ?? []).map((g) => ({ key: `game:${g.id}`, name: g.name, sub: `Game · ${GAME_SRC[g.source] ?? 'Added'}`, icon: 'swords', keys: 'game games', run: () => openGame(g.id) }));
+  return { pages, acts, themes, cats, games };
 }
 function tweakEntry(t) {
   return { key: `tweak:${t.id}`, name: t.name, sub: S.cats.get(t.cat)?.name ?? '', icon: S.cats.get(t.cat)?.icon, t, run: () => { S.filter = 'all'; setView(t.cat, { focusRow: t.id }); } };
@@ -1271,6 +2108,7 @@ function openPalette() {
   input.value = '';
   renderPalette('');
   input.focus();
+  if (!S.games) loadGames({ quiet: true }); // so games can be found by name
 }
 // Quick fade out; with Reduce motion it just disappears. Picks skip the refocus (the target view takes focus).
 function closePalette(refocus = true) {
@@ -1306,11 +2144,11 @@ function renderPalette(q) {
     return s;
   };
   const pick = (list, fn, max) => list.map((e) => ({ e, s: fn(e) })).filter((x) => x.s).sort((a, b) => b.s - a.s).slice(0, max).map((x) => x.e);
-  const { pages, acts, themes, cats } = palEntries();
+  const { pages, acts, themes, cats, games } = palEntries();
   const groups = [];
   if (!terms.length) {
     // Recent first; the same entries are left out of the groups below so nothing shows twice.
-    const all = new Map([...pages, ...acts, ...themes, ...cats].map((e) => [e.key, e]));
+    const all = new Map([...pages, ...acts, ...themes, ...cats, ...games].map((e) => [e.key, e]));
     const recent = readRecent().map((k) => all.get(k) ?? (k.startsWith('tweak:') && S.tweaks.has(k.slice(6)) ? tweakEntry(S.tweaks.get(k.slice(6))) : null)).filter(Boolean);
     const seen = new Set(recent.map((e) => e.key)), fresh = (l) => l.filter((e) => !seen.has(e.key));
     groups.push(['Recent', recent], ['Pages', fresh(pages)], ['Actions', fresh(acts)], ['Categories', fresh(cats)]);
@@ -1320,6 +2158,7 @@ function renderPalette(q) {
     tweaks.sort((a, b) => b.s - a.s);
     groups.push(['Pages', pick(pages, match, 4)], ['Actions', pick([...acts, ...themes], match, 10)],
       ['Categories', pick(cats, (c) => terms.every((w) => c.name.toLowerCase().includes(w)) ? 1 : 0, 8)],
+      ['Games', pick(games, match, 8)],
       ['Tweaks', tweaks.slice(0, 40).map((x) => tweakEntry(x.t))]);
   }
   const shown = groups.filter(([, l]) => l.length);
@@ -1335,7 +2174,7 @@ function renderPalette(q) {
   const opt = (e) => {
     const n = i++;
     const st = e.t ? S.status[e.t.id] : null;
-    const tail = !e.t ? icon('chevron-right', 'i-sm') : st === 'applied' ? '<span class="badge safe">On</span>' : e.t.kind === 'action' ? '<span class="badge">Action</span>' : '';
+    const tail = !e.t ? icon('chevron-right', 'i-sm') : st === 'applied' ? '<span class="badge safe">On</span>' : !fits(e.t) ? '<span class="badge">Not for this PC</span>' : e.t.kind === 'action' ? '<span class="badge">Action</span>' : '';
     return `<div role="option" id="pal-o${n}" data-i="${n}" aria-selected="${n === 0}">${icon(e.icon)}<div class="pr-main"><div class="pr-name">${palHl(e.name, terms)}</div><div class="pr-cat">${esc(e.sub)}</div></div>${tail}</div>`;
   };
   // Headers label a role="group"; they are not options, so arrow keys never land on them.
@@ -1404,6 +2243,12 @@ document.addEventListener('click', async (e) => {
     case 'boost-down': return stepDown(Number(el.dataset.n));
     case 'startup-toggle': return toggleStartup(Number(el.closest('.srow').dataset.si));
     case 'startup-refresh': return loadStartup(true);
+    case 'game-toggle': return toggleGame(el.closest('[data-gid]').dataset.gid, el.dataset.sw);
+    case 'game-exe': return changeGameExe(el.closest('[data-gid]').dataset.gid);
+    case 'game-exe-reset': return changeGameExe(el.closest('[data-gid]').dataset.gid, true);
+    case 'game-remove': return removeGame(el.closest('[data-gid]').dataset.gid);
+    case 'game-add': return addGame();
+    case 'games-refresh': return loadGames({ force: true });
     case 'quick': {
       el.disabled = true;
       await runOp(id, 'run');
@@ -1417,13 +2262,29 @@ document.addEventListener('click', async (e) => {
       return;
     }
     case 'revert-all': return revertAll();
-    case 'bios-reboot': return biosReboot();
-    case 'reboot-now': {
-      const r = await dialog({ title: 'Restart now?', html: '<p>Save your work first. Windows restarts in 5 seconds.</p>', ok: 'Restart', danger: true });
-      if (r !== 'ok') return;
-      try { await invoke('reboot', { firmware: false }); } catch (err) { toast('err', 'Could not restart', String(err)); }
+    case 'undo-session': { const gi = Number(el.closest('[data-gi]').dataset.gi); return undoSessions(gi, gi); }
+    case 'undo-since': return undoSessions(0, Number(el.closest('[data-gi]').dataset.gi));
+    case 'drift-list': {
+      const open = el.getAttribute('aria-expanded') !== 'true';
+      el.setAttribute('aria-expanded', String(open));
+      el.textContent = open ? 'Hide list' : 'Show which';
+      $('#drift-list').hidden = !open;
       return;
     }
+    case 'profile-export': return exportProfile();
+    case 'profile-import': return importProfile();
+    case 'update-notes': return showUpdateNotes();
+    case 'update-run': return runUpdate();
+    case 'update-later':
+      S.updateLater = true;
+      renderBanners();
+      return $('#main').focus({ preventScroll: true });
+    case 'drift-dismiss': return dismissDrift();
+    case 'drift-reapply': return reapplyDrift();
+    case 'bios-reboot': return biosReboot();
+    case 'reboot-now': return rebootNow();
+    case 'doctor-scan': return scanDoctor();
+    case 'doctor-fix': return doctorFix(el.closest('[data-fid]')?.dataset.fid);
     case 'reboot-later':
       S.rebootDismissed = true;
       return renderBanners();
@@ -1440,6 +2301,7 @@ document.addEventListener('click', async (e) => {
 });
 
 $('#open-search').addEventListener('click', openPalette);
+$('#view').addEventListener('input', (e) => { if (e.target.id === 'game-q') filterGames(e.target.value); });
 $('#palette').addEventListener('click', (e) => {
   if (e.target.closest('[data-close]')) return closePalette();
   const o = e.target.closest('[role="option"][data-i]');
@@ -1504,15 +2366,26 @@ const gate = createGate({
 });
 // ---------------------------------------------------------------- boot
 async function refreshStatus() {
+  let full = false;
   try {
     Object.assign(S.status, await invoke('get_status', { scripts: false, ids: null }));
     refreshVisible();
     Object.assign(S.status, await invoke('get_status', { scripts: true, ids: null }));
+    full = true;
   } catch (e) {
     toast('err', 'Could not read tweak status', String(e));
   }
   S.scriptsLoaded = true;
   refreshVisible();
+  if (full) checkDrift(); // only a full read can tell drift apart from "not checked yet"
+}
+
+// Hardware traits for tweak `needs`. Until they arrive (or if reading them fails) nothing is hidden.
+async function loadTraits() {
+  try { S.traits = (await invoke('pc_traits')) ?? {}; } catch { S.traits = {}; }
+  if (!S.catalog.tweaks.some((t) => !fits(t))) return;
+  refreshVisible();
+  if (S.cats.get(S.view)?.view === 'bios') renderView({ animate: false });
 }
 
 function refreshVisible() {
@@ -1529,6 +2402,7 @@ async function boot() {
   const b = await invoke('boot');
   S.admin = b.admin;
   S.version = b.version;
+  S.session = b.session ?? 0;
   S.catalog = b.catalog;
   for (const c of b.catalog.categories) { S.cats.set(c.id, c); S.byCat.set(c.id, []); }
   for (const g of b.catalog.groups) for (const cid of g.categories) S.catGroup.set(cid, g.name);
@@ -1540,7 +2414,10 @@ async function boot() {
   renderNav();
   renderBanners();
   setView(location.hash.slice(1) || 'dashboard');
+  loadTraits();
   refreshStatus();
+  setTimeout(() => checkUpdate(), 3000); // quiet, at most once a day
+  setTimeout(() => loadGames({ quiet: true }), 1500); // fast (no PowerShell); fills the sidebar count and Ctrl+K
   await gate.start();
 }
 

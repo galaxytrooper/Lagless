@@ -352,3 +352,164 @@ do = [
   { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userAccountInformation', name = "Value", sz = "Deny", def = "Allow" },
   { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\appDiagnostics', name = "Value", sz = "Deny", def = "Allow" },
 ]
+
+[[tweak]]
+id = "tel_click_to_do"
+cat = "telemetry"
+name = "Disable Click to Do"
+desc = "Turns off Click to Do, the Copilot+ overlay that screenshots your screen to offer AI actions (Win+click). Sign out to finish. Does nothing on PCs without it."
+tags = ["privacy"]
+recommended = true
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', name = "DisableClickToDo", dword = 1 },
+  { reg = 'HKCU\Software\Policies\Microsoft\Windows\WindowsAI', name = "DisableClickToDo", dword = 1 },
+]
+
+[[tweak]]
+id = "tel_paint_notepad_ai"
+cat = "telemetry"
+name = "Disable AI in Paint and Notepad"
+desc = "Removes Cocreator, Image Creator and Generative Fill from Paint, and Copilot, Rewrite and Summarize from Notepad. Reopen the apps to see it."
+tags = ["privacy"]
+do = [
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint', name = "DisableCocreator", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint', name = "DisableImageCreator", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint', name = "DisableGenerativeFill", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Policies\WindowsNotepad', name = "DisableAIFeatures", dword = 1 },
+]
+
+[[tweak]]
+id = "tel_ai_context_menu"
+cat = "telemetry"
+also = ["explorer"]
+name = "Remove AI actions and Ask Copilot from the right-click menu"
+desc = "Hides the AI actions submenu and the Ask Copilot entry when you right-click files. Restart Explorer to see it."
+tags = ["privacy"]
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Explorer', name = "HideAIActionsMenu", dword = 1 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked', name = "{CB3B0003-8088-4EDE-8769-8B354AB2FF8C}", sz = "" },
+]
+
+[[tweak]]
+id = "tel_welcome_page"
+cat = "telemetry"
+name = "No Welcome page after updates"
+desc = "Stops the full-screen “What's new” and “Let's finish setting up” pages after big Windows updates."
+tags = ["privacy"]
+recommended = true
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager', name = "SubscribedContent-310093Enabled", dword = 0, def = 1 },
+  { reg = 'HKCU\Software\Policies\Microsoft\Windows\CloudContent', name = "DisableWindowsSpotlightWindowsWelcomeExperience", dword = 1 },
+]
+
+[[tweak]]
+id = "tel_settings_nags"
+cat = "telemetry"
+name = "No account nags or online tips in Settings"
+desc = "Hides the Microsoft account and Microsoft 365 promo cards in Settings and stops Settings pages downloading online tips. Required account alerts still show."
+tags = ["privacy"]
+recommended = true
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\SystemSettings\AccountNotifications', name = "EnableAccountNotifications", dword = 0, def = 1 },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer', name = "AllowOnlineTips", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_lockscreen_widgets"
+cat = "telemetry"
+name = "Disable widgets on the lock screen"
+desc = "Removes the weather, stocks and news widgets from the lock screen. The taskbar Widgets board is not touched. Shows next time you lock the PC."
+tags = ["privacy"]
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Lock Screen', name = "LockScreenWidgetsEnabled", dword = 0, def = 1 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Dsh', name = "DisableWidgetsOnLockScreen", dword = 1 },
+]
+
+[[tweak]]
+id = "tel_edge_nags_ai"
+cat = "telemetry"
+name = "Edge: no default-browser nags, sidebar or AI"
+desc = "Stops Edge asking to be your default browser, promo tabs and the new tab news feed, and turns off the Copilot sidebar, AI writing help and the multi-GB AI model download. Restart Edge to see it. Edge will say it is managed by your organization."
+tags = ["privacy"]
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "DefaultBrowserSettingsCampaignEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "PromotionalTabsEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "SpotlightExperiencesAndRecommendationsEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "NewTabPageContentEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "HubsSidebarEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "ComposeInlineEnabled", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "GenAILocalFoundationalModelSettings", dword = 1 },
+]
+
+[[tweak]]
+id = "tel_clipboard_history"
+cat = "telemetry"
+name = "Disable clipboard history"
+desc = "Win+V stops keeping a list of everything you copy, including passwords. Normal copy and paste still works."
+tags = ["privacy"]
+do = [
+  { reg = 'HKCU\Software\Microsoft\Clipboard', name = "EnableClipboardHistory", dword = 0 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', name = "AllowClipboardHistory", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_voice_activation"
+cat = "telemetry"
+name = "Disable app voice activation"
+desc = "Apps and voice assistants stop listening for a wake word, also on the lock screen. Your mic still works in games and voice chat."
+tags = ["privacy"]
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy', name = "LetAppsActivateWithVoice", dword = 2 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy', name = "LetAppsActivateWithVoiceAboveLock", dword = 2 },
+  { reg = 'HKCU\Software\Microsoft\Speech_OneCore\Settings\VoiceActivation\UserPreferenceForAllApps', name = "AgentActivationEnabled", dword = 0, def = 1 },
+]
+
+[[tweak]]
+id = "tel_app_personal_data"
+cat = "telemetry"
+name = "Deny apps access to contacts, calendar, calls and messages"
+desc = "Apps can no longer read your contacts, calendar, call history, email, messages or tasks, or make calls. Mail, Calendar and People apps lose that access. Camera and mic are not touched."
+tags = ["privacy"]
+risk = "moderate"
+do = [
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\contacts', name = "Value", sz = "Deny", def = "Allow" },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\appointments', name = "Value", sz = "Deny", def = "Allow" },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\phoneCallHistory', name = "Value", sz = "Deny", def = "Allow" },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\phoneCall', name = "Value", sz = "Deny", def = "Allow" },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\email', name = "Value", sz = "Deny", def = "Allow" },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\chat', name = "Value", sz = "Deny", def = "Allow" },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userDataTasks', name = "Value", sz = "Deny", def = "Allow" },
+]
+
+[[tweak]]
+id = "tel_settings_sync"
+cat = "telemetry"
+name = "Disable settings sync"
+desc = "Windows stops uploading your theme, passwords, language and other preferences to your Microsoft account. Sign out to finish."
+tags = ["privacy"]
+do = [
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\SettingSync', name = "DisableSettingSync", dword = 2 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\SettingSync', name = "DisableSettingSyncUserOverride", dword = 1 },
+]
+
+[[tweak]]
+id = "tel_cloud_search"
+cat = "telemetry"
+name = "Disable cloud content search and search history"
+desc = "Start search stops looking through your OneDrive, Outlook and Bing account content and stops keeping a search history on this PC."
+tags = ["privacy"]
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\SearchSettings', name = "IsMSACloudSearchEnabled", dword = 0, def = 1 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\SearchSettings', name = "IsAADCloudSearchEnabled", dword = 0, def = 1 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\SearchSettings', name = "IsDeviceSearchHistoryEnabled", dword = 0, def = 1 },
+  { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search', name = "AllowCloudSearch", dword = 0 },
+]
+
+[[tweak]]
+id = "tel_spotlight_icon"
+cat = "telemetry"
+also = ["explorer"]
+name = "Remove “Learn about this picture” icon"
+desc = "Hides the Spotlight “Learn about this picture” icon from the desktop but keeps the daily Spotlight wallpapers. Restart Explorer to see it."
+tags = ["privacy"]
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel', name = "{2cc5ca98-6485-489a-920e-b3e88a6ccce3}", dword = 1 } ]

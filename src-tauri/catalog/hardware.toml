@@ -1,4 +1,4 @@
-# GPU, Keyboard & Mouse, USB, BIOS
+# GPU, Keyboard & Mouse, USB, Audio, display power, BIOS
 
 # ============================================================ GPU
 
@@ -57,6 +57,7 @@ cat = "gpu"
 also = ["telemetry"]
 name = "Disable NVIDIA telemetry"
 desc = "Opts out of NVIDIA driver data collection and disables the NVIDIA telemetry container where installed."
+needs = ["nvidia"]
 tags = ["privacy"]
 do = [
   { reg = 'HKLM\SOFTWARE\NVIDIA Corporation\NvControlPanel2\Client', name = "OptInOrOutPreference", dword = 0 },
@@ -71,6 +72,7 @@ id = "gpu_nvidia_pstate"
 cat = "gpu"
 name = "NVIDIA: lock highest performance state"
 desc = "Sets DisableDynamicPstate so the GPU stays at full clocks. Removes clock ramp-up stutter at the cost of idle power."
+needs = ["nvidia"]
 risk = "advanced"
 reboot = true
 script = '''TF-GpuSet 'NVIDIA' 'DisableDynamicPstate' 1'''
@@ -82,6 +84,7 @@ id = "gpu_nvidia_hdcp"
 cat = "gpu"
 name = "NVIDIA: disable HDCP"
 desc = "Turns off HDCP handshakes, which can fix capture-card black screens and monitor reconnect delays."
+needs = ["nvidia"]
 risk = "advanced"
 reboot = true
 warn = "Protected video (Netflix, Disney+, Blu-ray) may refuse to play in HD or at all."
@@ -94,6 +97,7 @@ id = "gpu_amd_ulps"
 cat = "gpu"
 name = "AMD: disable ULPS"
 desc = "Stops Ultra Low Power State on AMD Radeon cards, a common cause of black screens and multi-GPU wake-up issues."
+needs = ["amd-gpu"]
 risk = "moderate"
 reboot = true
 script = '''TF-GpuSet 'AMD|Radeon|Advanced Micro' 'EnableUlps' 0'''
@@ -216,6 +220,60 @@ name = "Thicker text cursor"
 desc = "Makes the text caret 2 px wide so it is easier to find."
 do = [ { reg = 'HKCU\Control Panel\Desktop', name = "CaretWidth", dword = 2, def = 1 } ]
 
+[[tweak]]
+id = "kbm_narrator_hotkey_off"
+cat = "kbm"
+name = "Disable the Narrator shortcut"
+desc = "Win+Ctrl+Enter no longer starts Narrator, so a mis-press mid-game can't launch a screen reader that talks over you."
+tags = ["gaming"]
+recommended = true
+do = [ { reg = 'HKCU\Software\Microsoft\Narrator\NoRoam', name = "WinEnterLaunchEnabled", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "kbm_touchpad_no_palm_delay"
+cat = "kbm"
+name = "Touchpad works while you hold keys"
+desc = "Sets touchpad sensitivity to Most sensitive, which removes the delay that ignores the touchpad while you type. Laptop players can hold WASD and still aim and click. Takes effect after sign-out."
+needs = ["touchpad"]
+tags = ["gaming"]
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad', name = "AAPThreshold", dword = 0, def = 2 } ]
+
+[[tweak]]
+id = "kbm_touchpad_off_with_mouse"
+cat = "kbm"
+name = "Turn off the touchpad when a mouse is connected"
+desc = "The laptop touchpad switches off while a USB or Bluetooth mouse is plugged in, so a palm can't move the cursor or click mid-game. Takes effect after sign-out."
+needs = ["touchpad"]
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad', name = "LeaveOnWithMouse", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "kbm_winkey_hotkeys_off"
+cat = "kbm"
+name = "Disable Windows key shortcuts"
+desc = "Win+D, Win+Tab, Win+M and other Win+key combos stop working, so a stray press can't minimize your game. The Windows key alone still opens Start. Also turns off Win+Shift+S and Win+V. Restart Explorer or sign out to apply."
+risk = "moderate"
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer', name = "NoWinKeys", dword = 1 } ]
+
+[[tweak]]
+id = "kbm_winkey_off"
+cat = "kbm"
+name = "Disable the Windows key completely"
+desc = "Both Windows keys stop working on every keyboard, so a mis-press can never open Start over a fullscreen game."
+risk = "advanced"
+reboot = true
+warn = "Every Win+key shortcut, including Win+L and Win+R, stops working until you revert and reboot. While it is on it replaces any key remap you made with a tool like SharpKeys; your old remap comes back on revert."
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Keyboard Layout', name = "Scancode Map", binary = "00 00 00 00 00 00 00 00 03 00 00 00 00 00 5B E0 00 00 5C E0 00 00 00 00" } ]
+
+[[tweak]]
+id = "kbm_dynamic_lighting_off"
+cat = "kbm"
+name = "Turn off Dynamic Lighting"
+desc = "Stops Windows Dynamic Lighting from taking over your RGB, so iCUE, Armoury Crate, Synapse and other vendor apps keep control of your keyboard and mouse lights."
+do = [
+  { reg = 'HKCU\Software\Microsoft\Lighting', name = "AmbientLightingEnabled", dword = 0 },
+  { reg = 'HKCU\Software\Microsoft\Lighting', name = "ControlledByForegroundApp", dword = 0 },
+]
+
 # ============================================================ USB
 
 [[tweak]]
@@ -308,6 +366,38 @@ script = '''
 foreach ($d in Get-PnpDevice -Class USB -PresentOnly | Where-Object { $_.InstanceId -like 'PCI\*' }) { pnputil /restart-device "$($d.InstanceId)" | Out-Null; "Restarted $($d.FriendlyName)" }
 '''
 
+# ============================================================ AUDIO
+
+[[tweak]]
+id = "audio_ducking_off"
+cat = "audio"
+name = "Don't lower game audio during voice calls"
+desc = "Windows stops turning your game and music down by 80% when Discord, Teams or an Xbox party call starts."
+tags = ["gaming"]
+recommended = true
+do = [ { reg = 'HKCU\Software\Microsoft\Multimedia\Audio', name = "UserDuckingPreference", dword = 3, def = 1 } ]
+
+[[tweak]]
+id = "audio_bt_absolute_volume_off"
+cat = "audio"
+name = "Separate Bluetooth headset volume"
+desc = "Turns off Bluetooth Absolute Volume, so the Windows slider and your headset's own volume work separately. Fixes headphones that are too quiet at 100% or jump to full volume. Reconnect the headset or reboot to apply."
+needs = ["bluetooth"]
+reboot = true
+do = [ { reg = 'HKLM\SYSTEM\CurrentControlSet\Control\Bluetooth\Audio\AVRCP\CT', name = "DisableAbsoluteVolume", dword = 1, def = 0 } ]
+
+# ============================================================ POWER (display)
+
+[[tweak]]
+id = "power_adaptive_brightness_off"
+cat = "power"
+name = "Disable adaptive brightness"
+desc = "Stops the laptop screen dimming and brightening by itself with the room light, so the brightness you set stays put in dark scenes. Does nothing on PCs without a light sensor."
+needs = ["laptop"]
+script = '''TF-PwrSet '7516b95f-f776-4464-8c53-06167f40cc99' 'fbd9aa66-9553-4097-ba44-ed6e9d65eab8' 0'''
+undo = '''TF-PwrRestore '7516b95f-f776-4464-8c53-06167f40cc99' 'fbd9aa66-9553-4097-ba44-ed6e9d65eab8' 1'''
+check = '''TF-PwrIs '7516b95f-f776-4464-8c53-06167f40cc99' 'fbd9aa66-9553-4097-ba44-ed6e9d65eab8' 0'''
+
 # ============================================================ BIOS (guidance only)
 
 [[tweak]]
@@ -344,6 +434,7 @@ cat = "bios"
 kind = "info"
 name = "Precision Boost Overdrive / Curve Optimizer"
 desc = "On Ryzen, PBO with a negative Curve Optimizer offset raises boost clocks while lowering temperatures. Test stability step by step (for example -10, then -15 all-core)."
+needs = ["amd-cpu"]
 
 [[tweak]]
 id = "bios_cstates"

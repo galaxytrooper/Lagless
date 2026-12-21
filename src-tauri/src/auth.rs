@@ -101,7 +101,7 @@ fn save_token(t: &str) -> Result<(), String> {
 }
 
 // ------------------------------------------------------------------ HTTP via curl.exe
-enum Net {
+pub enum Net {
     /// HTTP status and body.
     Ok(u16, String),
     /// Couldn't reach GitHub at all.
@@ -112,7 +112,7 @@ fn q(v: &str) -> String {
     v.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-fn http(method: &str, url: &str, token: Option<&str>, form: &[(&str, &str)]) -> Net {
+pub fn http(method: &str, url: &str, token: Option<&str>, form: &[(&str, &str)]) -> Net {
     let mut cfg = String::new();
     cfg.push_str(&format!("url = \"{}\"\nrequest = \"{method}\"\n", q(url)));
     cfg.push_str("header = \"Accept: application/json\"\nheader = \"User-Agent: Lagless\"\nheader = \"X-GitHub-Api-Version: 2022-11-28\"\n");

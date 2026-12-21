@@ -200,6 +200,161 @@ risk = "moderate"
 do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer', name = "AltTabSettings", dword = 1 } ]
 
 [[tweak]]
+id = "ui_taskbar_never_combine"
+cat = "explorer"
+name = "Never combine taskbar buttons"
+desc = "Every open window gets its own labeled taskbar button on all monitors, so you can jump between a game, Discord and a browser in one click. Restart Explorer to see it."
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "TaskbarGlomLevel", dword = 2, def = 0 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "MMTaskbarGlomLevel", dword = 2, def = 0 },
+]
+
+[[tweak]]
+id = "ui_snap_calm"
+cat = "explorer"
+name = "Calmer Snap"
+desc = "Snapping a window no longer suggests what to snap next, dragging to the top of the screen no longer drops down the snap bar, and taskbar hover stops showing snap groups. Restart Explorer to see it."
+do = [
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "SnapAssist", dword = 0, def = 1 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "EnableSnapBar", dword = 0, def = 1 },
+  { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "EnableTaskGroups", dword = 0, def = 1 },
+]
+
+[[tweak]]
+id = "ui_aero_shake_off"
+cat = "explorer"
+name = "Disable title bar shake"
+desc = "Shaking a window by its title bar no longer minimizes every other window, which is easy to trigger by accident. Many PCs already have this off. Restart Explorer to see it."
+recommended = true
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "DisallowShaking", dword = 1 } ]
+
+[[tweak]]
+id = "ui_alt_tab_no_tabs"
+cat = "explorer"
+name = "Alt+Tab shows windows only"
+desc = "Alt+Tab lists real app windows, not your open Edge tabs, so getting back into a game takes one press. Does nothing while Classic Alt+Tab switcher is on."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "MultiTaskingAltTabFilter", dword = 3, def = 2 } ]
+
+[[tweak]]
+id = "ui_full_path_title"
+cat = "explorer"
+name = "Show the full path in Explorer"
+desc = "File Explorer shows the whole folder path (like C:\\Games\\Steam) in the tab and window title, not just the folder name. Restart Explorer to see it."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CabinetState', name = "FullPath", dword = 1, def = 0 } ]
+
+[[tweak]]
+id = "ui_start_recent_files"
+cat = "explorer"
+also = ["telemetry"]
+name = "No recent files in Start and Jump Lists"
+desc = "Start, taskbar right-click Jump Lists and Explorer Home stop listing files you opened recently. Restart Explorer to see it."
+tags = ["privacy"]
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', name = "Start_TrackDocs", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "ui_start_recent_apps"
+cat = "explorer"
+name = "Hide recently added apps in Start"
+desc = "Start stops showing a Recently added list every time a game, launcher or driver tool installs something. Restart Explorer to see it."
+do = [ { reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Start', name = "ShowRecentList", dword = 0, def = 1 } ]
+
+[[tweak]]
+id = "ui_start_phone_link"
+cat = "explorer"
+name = "Hide Phone Link pane in Start"
+desc = "Removes the mobile device side panel from Start without uninstalling Phone Link. Only shows up when Phone Link is installed. Restart Explorer to see it."
+script = '''
+$k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start\Companions\Microsoft.YourPhone_8wekyb3d8bbwe'
+if (-not (Test-Path $k)) { throw 'Phone Link is not installed, so there is no pane to hide' }
+$f = Join-Path $TF 'start_phone_link.txt'
+if (-not (Test-Path $f)) { $v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).IsEnabled; Set-Content $f $(if ($null -eq $v) { 'none' } else { "$v" }) }
+Set-ItemProperty $k -Name IsEnabled -Value 0 -Type DWord -ErrorAction Stop
+'Phone Link pane hidden. Restart Explorer to see it.'
+'''
+undo = '''
+$k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start\Companions\Microsoft.YourPhone_8wekyb3d8bbwe'
+$f = Join-Path $TF 'start_phone_link.txt'
+$prev = if (Test-Path $f) { (Get-Content $f -Raw).Trim() } else { '1' }
+if (Test-Path $k) {
+  if ($prev -eq 'none') { Remove-ItemProperty $k -Name IsEnabled -ErrorAction SilentlyContinue }
+  else { Set-ItemProperty $k -Name IsEnabled -Value ([int]$prev) -Type DWord -ErrorAction Stop }
+}
+Remove-Item $f -Force -ErrorAction SilentlyContinue
+'Phone Link pane restored'
+'''
+check = '''
+$k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Start\Companions\Microsoft.YourPhone_8wekyb3d8bbwe'
+if (-not (Test-Path $k)) { 'na' } else { (Get-ItemProperty $k -ErrorAction SilentlyContinue).IsEnabled -eq 0 }
+'''
+
+[[tweak]]
+id = "ui_nav_network_off"
+cat = "explorer"
+name = "Remove Network from the navigation pane"
+desc = "Hides the Network entry in the File Explorer sidebar. Network shares still open from the address bar. Restart Explorer to see it."
+do = [ { reg = 'HKCU\Software\Classes\CLSID\{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}', name = "System.IsPinnedToNameSpaceTree", dword = 0 } ]
+
+[[tweak]]
+id = "ui_nav_onedrive_off"
+cat = "explorer"
+name = "Remove OneDrive from the navigation pane"
+desc = "Hides the personal OneDrive entry in the File Explorer sidebar without uninstalling OneDrive. A OneDrive update can bring it back. Restart Explorer to see it."
+script = '''
+$id = '{018D5C66-4533-4307-9B53-224DE2ED1FE6}'
+$k = @("HKCU:\Software\Classes\CLSID\$id", "HKLM:\SOFTWARE\Classes\CLSID\$id") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $k) { throw 'OneDrive is not installed, so there is nothing to hide' }
+$f = Join-Path $TF 'nav_onedrive.json'
+if (-not (Test-Path $f)) { [pscustomobject]@{ k = $k; v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).'System.IsPinnedToNameSpaceTree' } | ConvertTo-Json -Compress | Set-Content $f }
+Set-ItemProperty $k -Name 'System.IsPinnedToNameSpaceTree' -Value 0 -Type DWord -ErrorAction Stop
+'OneDrive hidden from the navigation pane. Restart Explorer to see it.'
+'''
+undo = '''
+$id = '{018D5C66-4533-4307-9B53-224DE2ED1FE6}'
+$f = Join-Path $TF 'nav_onedrive.json'
+if (Test-Path $f) {
+  $e = Get-Content $f -Raw | ConvertFrom-Json
+  if (Test-Path $e.k) {
+    if ($null -eq $e.v) { Remove-ItemProperty $e.k -Name 'System.IsPinnedToNameSpaceTree' -ErrorAction SilentlyContinue }
+    else { Set-ItemProperty $e.k -Name 'System.IsPinnedToNameSpaceTree' -Value ([int]$e.v) -Type DWord -ErrorAction Stop }
+  }
+  Remove-Item $f -Force
+} else {
+  foreach ($k in "HKCU:\Software\Classes\CLSID\$id", "HKLM:\SOFTWARE\Classes\CLSID\$id") {
+    if (Test-Path $k) { Set-ItemProperty $k -Name 'System.IsPinnedToNameSpaceTree' -Value 1 -Type DWord -ErrorAction SilentlyContinue }
+  }
+}
+'OneDrive is back in the navigation pane'
+'''
+check = '''
+$id = '{018D5C66-4533-4307-9B53-224DE2ED1FE6}'
+$k = @("HKCU:\Software\Classes\CLSID\$id", "HKLM:\SOFTWARE\Classes\CLSID\$id") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $k) { 'na' } else { (Get-ItemProperty $k -ErrorAction SilentlyContinue).'System.IsPinnedToNameSpaceTree' -eq 0 }
+'''
+
+[[tweak]]
+id = "ui_context_declutter"
+cat = "explorer"
+name = "Declutter the right-click menu"
+desc = "Hides Share, Give access to, Cast to Device and Restore previous versions from the right-click menu for all users. Also hides the Previous Versions tab in Properties. Restart Explorer to see it."
+warn = "Folder Properties also loses its Sharing tab (Advanced Sharing), so folders can't be shared from Properties until you revert this. Folders already shared stay shared."
+do = [
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked', name = "{e2bf9676-5f8f-435c-97eb-11607a5bedf7}", sz = "" },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked', name = "{f81e9010-6ea4-11ce-a7ff-00aa003ca9f6}", sz = "" },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked', name = "{7AD84985-87B4-4a16-BE58-8B72A5B390F7}", sz = "" },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked', name = "{596AB062-B4D2-4215-9F74-E9109B0A8153}", sz = "" },
+]
+
+[[tweak]]
+id = "ui_startup_sound_off"
+cat = "explorer"
+name = "Disable the Windows startup sound"
+desc = "Turns off the chime that plays at the sign-in screen after a full boot."
+do = [
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI\BootAnimation', name = "DisableStartupSound", dword = 1 },
+  { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI\BootAnimation\EditionOverrides', name = "UserSetting_DisableStartupSound", dword = 1, def = 0 },
+]
+
+[[tweak]]
 id = "ui_restart_explorer"
 cat = "explorer"
 kind = "action"

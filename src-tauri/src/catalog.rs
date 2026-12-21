@@ -15,11 +15,26 @@ const FILES: &[(&str, &str)] = &[
     ("gaming.toml", include_str!("../catalog/gaming.toml")),
     ("network.toml", include_str!("../catalog/network.toml")),
     ("privacy.toml", include_str!("../catalog/privacy.toml")),
+    ("security.toml", include_str!("../catalog/security.toml")),
     ("debloat.toml", include_str!("../catalog/debloat.toml")),
     ("system.toml", include_str!("../catalog/system.toml")),
     ("maintenance.toml", include_str!("../catalog/maintenance.toml")),
     ("extras.toml", include_str!("../catalog/extras.toml")),
     ("levels.toml", include_str!("../catalog/levels.toml")),
+];
+
+/// Hardware a tweak can depend on (`needs = [...]`). The UI greys out tweaks whose needs this PC
+/// doesn't meet; `system::pc_traits` reports one true/false/unknown value per entry.
+pub const NEEDS: &[&str] = &[
+    "nvidia",
+    "amd-gpu",
+    "hybrid-gpu",
+    "amd-cpu",
+    "laptop",
+    "touchpad",
+    "pro-edition",
+    "wifi",
+    "bluetooth",
 ];
 
 #[derive(Deserialize, Default)]
@@ -116,6 +131,9 @@ struct TweakSpec {
     tags: Vec<String>,
     #[serde(default)]
     warn: Option<String>,
+    /// Hardware this tweak only makes sense on (see `NEEDS`).
+    #[serde(default)]
+    needs: Vec<String>,
     #[serde(default, rename = "do")]
     actions: Vec<ActionSpec>,
     #[serde(default)]
@@ -237,6 +255,7 @@ pub struct Tweak {
     pub kind: String,
     pub tags: Vec<String>,
     pub warn: Option<String>,
+    pub needs: Vec<String>,
     pub actions: Vec<Action>,
     pub script: Option<String>,
     pub undo: Option<String>,
@@ -263,6 +282,7 @@ pub struct UiTweak {
     pub kind: String,
     pub tags: Vec<String>,
     pub warn: Option<String>,
+    pub needs: Vec<String>,
     pub details: Vec<String>,
     pub script: Option<String>,
     pub undo: Option<String>,
@@ -396,6 +416,9 @@ impl Catalog {
             if !["toggle", "action", "info"].contains(&s.kind.as_str()) {
                 return Err(format!("{}: bad kind {}", s.id, s.kind));
             }
+            if let Some(n) = s.needs.iter().find(|n| !NEEDS.contains(&n.as_str())) {
+                return Err(format!("{}: unknown need {n}", s.id));
+            }
             let mut actions = vec![];
             for a in &s.actions {
                 actions.push(convert_action(a, &s.id)?);
@@ -425,6 +448,7 @@ impl Catalog {
                 kind: s.kind,
                 tags: s.tags,
                 warn: s.warn,
+                needs: s.needs,
                 actions,
                 script: s.script,
                 undo,
@@ -517,6 +541,7 @@ impl Catalog {
                     kind: t.kind.clone(),
                     tags: t.tags.clone(),
                     warn: t.warn.clone(),
+                    needs: t.needs.clone(),
                     details: t.actions.iter().map(|a| a.describe()).collect(),
                     script: t.script.as_ref().map(|s| s.trim().to_string()),
                     undo: t.undo.as_ref().map(|s| s.trim().to_string()),
@@ -545,6 +570,19 @@ mod tests {
         assert!(c.levels.iter().all(|l| !l.lose.is_empty()), "every level must list its trade-offs");
         for w in c.levels.windows(2) {
             assert!(w[1].members.len() > w[0].members.len(), "levels must be cumulative");
+        }
+    }
+
+    #[test]
+    fn needs_are_known_and_used() {
+        let c = Catalog::load().expect("catalog should load");
+        for t in &c.tweaks {
+            for n in &t.needs {
+                assert!(NEEDS.contains(&n.as_str()), "{}: need {n} is not in NEEDS", t.id);
+            }
+        }
+        for n in NEEDS {
+            assert!(c.tweaks.iter().any(|t| t.needs.iter().any(|x| x == n)), "need {n} is listed but no tweak uses it");
         }
     }
 }

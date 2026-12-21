@@ -3,17 +3,17 @@
 [[group]]
 id = "performance"
 name = "Performance"
-categories = ["cpu", "gpu", "power", "memory", "storage", "bcd"]
+categories = ["doctor", "cpu", "gpu", "power", "memory", "storage", "bcd"]
 
 [[group]]
 id = "hardware"
 name = "Hardware & Input"
-categories = ["kbm", "usb", "bios"]
+categories = ["kbm", "usb", "audio", "bios"]
 
 [[group]]
 id = "gaming"
 name = "Gaming"
-categories = ["fse", "directx", "animations"]
+categories = ["games", "fse", "directx", "animations"]
 
 [[group]]
 id = "network"
@@ -23,12 +23,19 @@ categories = ["network", "netreset"]
 [[group]]
 id = "debloat"
 name = "Debloat & Privacy"
-categories = ["ctt", "apps", "services", "telemetry"]
+categories = ["ctt", "apps", "services", "telemetry", "security"]
 
 [[group]]
 id = "system"
 name = "System"
 categories = ["startup", "explorer", "updates", "cleaner"]
+
+[[category]]
+id = "doctor"
+name = "Lag Doctor"
+icon = "stethoscope"
+blurb = "One scan for setup problems that cost more FPS than any tweak: refresh rate, RAM speed, power plan, drivers and more."
+view = "doctor"
 
 [[category]]
 id = "cpu"
@@ -79,11 +86,24 @@ icon = "usb"
 blurb = "Stop USB devices from sleeping and enable MSI mode for USB controllers."
 
 [[category]]
+id = "audio"
+name = "Audio"
+icon = "volume-2"
+blurb = "Keep game audio at full volume during calls and stop headset volume quirks."
+
+[[category]]
 id = "bios"
 name = "BIOS"
 icon = "circuit-board"
 blurb = "Firmware settings Windows cannot change. See what your PC reports and what to check in setup."
 view = "bios"
+
+[[category]]
+id = "games"
+name = "Games"
+icon = "swords"
+blurb = "Your installed games, each with its own switches: high CPU priority, the fast GPU and no fullscreen optimizations."
+view = "games"
 
 [[category]]
 id = "fse"
@@ -138,6 +158,12 @@ id = "telemetry"
 name = "Telemetry & Privacy"
 icon = "shield-off"
 blurb = "Diagnostic data, advertising ID, activity history, Copilot, Recall and tracking tasks."
+
+[[category]]
+id = "security"
+name = "Security"
+icon = "shield"
+blurb = "Opt-in hardening: old protocols off, encrypted DNS, Defender tuning and Windows Sandbox."
 
 [[category]]
 id = "startup"

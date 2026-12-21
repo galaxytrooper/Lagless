@@ -87,10 +87,17 @@ function TF-MsiOn($Class) {
 function TF-MsiOff($Class) {
   $f = Join-Path $TF "msi_$Class.json"
   if (-not (Test-Path $f)) { return 'Nothing to restore' }
-  foreach ($e in @(Get-Content $f -Raw | ConvertFrom-Json)) {
-    if ($null -eq $e.v) { Remove-ItemProperty -Path $e.k -Name MSISupported -ErrorAction SilentlyContinue }
-    else { Set-ItemProperty -Path $e.k -Name MSISupported -Value $e.v -Type DWord }
+  # No @() here: Windows PowerShell 5.1's ConvertFrom-Json emits a JSON array as one Object[],
+  # and @() would wrap it so the loop ran once with $e set to the whole array.
+  $failed = 0
+  foreach ($e in (Get-Content $f -Raw | ConvertFrom-Json)) {
+    try {
+      if ($null -eq $e.v) { Remove-ItemProperty -Path $e.k -Name MSISupported -ErrorAction SilentlyContinue }
+      else { Set-ItemProperty -Path $e.k -Name MSISupported -Value $e.v -Type DWord -ErrorAction Stop }
+    } catch { $failed++; Write-Warning "Could not restore $($e.k): $($_.Exception.Message)" }
   }
+  # Keep the backup if anything failed, so the next revert can try again.
+  if ($failed) { throw "Could not restore MSI mode on $failed device(s)" }
   Remove-Item $f -Force
 }
 function TF-MsiIs($Class) {

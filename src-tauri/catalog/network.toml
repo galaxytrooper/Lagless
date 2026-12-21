@@ -25,7 +25,7 @@ if (-not (Test-Path $f)) { ConvertTo-Json @($list) -Compress | Set-Content $f }
 undo = '''
 $f = Join-Path $TF 'nagle.json'
 if (Test-Path $f) {
-  foreach ($e in @(Get-Content $f -Raw | ConvertFrom-Json)) {
+  foreach ($e in (Get-Content $f -Raw | ConvertFrom-Json)) {
     foreach ($pair in @(@('TcpAckFrequency', $e.a), @('TCPNoDelay', $e.d))) {
       if ($null -eq $pair[1]) { Remove-ItemProperty $e.k -Name $pair[0] -ErrorAction SilentlyContinue } else { Set-ItemProperty $e.k -Name $pair[0] -Value $pair[1] -Type DWord }
     }
@@ -133,7 +133,7 @@ Clear-DnsClientCache
 undo = '''
 $f = Join-Path $TF 'dns.json'
 if (Test-Path $f) {
-  foreach ($e in @(Get-Content $f -Raw | ConvertFrom-Json)) {
+  foreach ($e in (Get-Content $f -Raw | ConvertFrom-Json)) {
     $s = @($e.s | Where-Object { $_ })
     if ($s.Count -gt 0) { Set-DnsClientServerAddress -InterfaceIndex $e.i -ServerAddresses $s -ErrorAction SilentlyContinue }
     else { Set-DnsClientServerAddress -InterfaceIndex $e.i -ResetServerAddresses -ErrorAction SilentlyContinue }
@@ -230,11 +230,70 @@ cat = "network"
 also = ["ctt"]
 name = "Disable Wi-Fi Sense"
 desc = "Stops automatic connection to suggested open hotspots and sharing hotspot reports."
+needs = ["wifi"]
 tags = ["ctt", "privacy"]
 do = [
   { reg = 'HKLM\SOFTWARE\Microsoft\PolicyManager\default\WiFi\AllowWiFiHotSpotReporting', name = "value", dword = 0 },
   { reg = 'HKLM\SOFTWARE\Microsoft\PolicyManager\default\WiFi\AllowAutoConnectToWiFiSenseHotspots', name = "value", dword = 0 },
 ]
+
+[[tweak]]
+id = "net_delivery_opt_bandwidth"
+cat = "network"
+also = ["updates"]
+name = "Cap background update downloads"
+desc = "Background Windows Update and Store downloads use at most 10% of your bandwidth, so they stop spiking your ping mid-match. Downloads you start yourself still run at full speed."
+tags = ["gaming"]
+do = [ { reg = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization', name = "DOPercentageMaxBackgroundBandwidth", dword = 10 } ]
+
+[[tweak]]
+id = "net_wpad_off"
+cat = "network"
+name = "Disable WPAD proxy auto-discovery"
+desc = "Windows stops searching the local network for a proxy script, so a rogue device on public Wi-Fi or at a LAN party can't quietly route your traffic. Breaks only networks that rely on automatic proxy setup, like some office LANs."
+risk = "moderate"
+reboot = true
+do = [ { reg = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp', name = "DisableWpad", dword = 1 } ]
+
+[[tweak]]
+id = "net_netbios_off"
+cat = "network"
+name = "Disable NetBIOS over TCP/IP"
+desc = "Every adapter stops answering legacy NetBIOS name traffic on ports 137 to 139, so other devices on public or LAN-party networks have less to probe. Very old NAS boxes found by name may stop showing up; normal file sharing still works."
+risk = "moderate"
+reboot = true
+script = '''
+$f = Join-Path $TF 'netbios.json'
+$keys = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\NetBT\Parameters\Interfaces' -ErrorAction Stop | Where-Object PSChildName -like 'Tcpip_*')
+if ($keys.Count -eq 0) { throw 'No network interfaces found' }
+$list = @()
+if (Test-Path $f) { foreach ($e in (Get-Content $f -Raw | ConvertFrom-Json)) { $list += $e } }
+foreach ($k in $keys) {
+  if (-not ($list | Where-Object { $_.k -eq $k.PSPath })) {
+    $list += [pscustomobject]@{ k = $k.PSPath; v = (Get-ItemProperty $k.PSPath -Name NetbiosOptions -ErrorAction SilentlyContinue).NetbiosOptions }
+  }
+}
+ConvertTo-Json @($list) -Compress | Set-Content $f
+foreach ($k in $keys) { Set-ItemProperty $k.PSPath -Name NetbiosOptions -Value 2 -Type DWord -ErrorAction Stop }
+"NetBIOS turned off on $($keys.Count) interface(s). Restart to finish."
+'''
+undo = '''
+$f = Join-Path $TF 'netbios.json'
+if (Test-Path $f) {
+  foreach ($e in (Get-Content $f -Raw | ConvertFrom-Json)) {
+    if (-not (Test-Path $e.k)) { continue }
+    if ($null -eq $e.v) { Remove-ItemProperty $e.k -Name NetbiosOptions -ErrorAction SilentlyContinue } else { Set-ItemProperty $e.k -Name NetbiosOptions -Value $e.v -Type DWord }
+  }
+  Remove-Item $f -Force
+} else {
+  foreach ($k in @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\NetBT\Parameters\Interfaces' -ErrorAction SilentlyContinue | Where-Object PSChildName -like 'Tcpip_*')) { Set-ItemProperty $k.PSPath -Name NetbiosOptions -Value 0 -Type DWord }
+}
+'Restored NetBIOS settings. Restart to finish.'
+'''
+check = '''
+$keys = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\NetBT\Parameters\Interfaces' -ErrorAction SilentlyContinue | Where-Object PSChildName -like 'Tcpip_*')
+if ($keys.Count -eq 0) { 'na' } else { @($keys | Where-Object { (Get-ItemProperty $_.PSPath -Name NetbiosOptions -ErrorAction SilentlyContinue).NetbiosOptions -ne 2 }).Count -eq 0 }
+'''
 
 [[tweak]]
 id = "net_ping_test"
