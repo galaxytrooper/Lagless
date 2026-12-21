@@ -11,7 +11,7 @@
 </p>
 
 <p align="center"><b>Lagless</b> is a free Windows 10/11 app that tunes your PC for gaming.<br>
-Two-click FPS Boost, driver checks, startup cleanup, debloat and 300+ tweaks and tools. Tweak switches turn back off; app removal and cleaners are one-way.</p>
+Two-click FPS Boost, driver checks, startup cleanup, debloat and 300+ tweaks and tools. Tweak switches turn back off, most removed apps can be reinstalled, and cleaners are one-way.</p>
 
 ---
 
@@ -52,6 +52,7 @@ It downloads the latest `Lagless.exe` from [Releases](https://github.com/galaxyt
   - 🟣 **Performance:** everything in Essential, plus no animations or effects, and Game Bar, Xbox services, search indexing and printing turned off. A restore point is saved first.
 - **Lag Doctor:** one scan finds what really costs you FPS, like a monitor stuck at 60 Hz or RAM below its rated speed.
 - **Per-game profiles:** finds your Steam and Epic games and lets you give each one high CPU priority, the fast GPU or no fullscreen optimizations.
+- **Software & Apps:** tick the preinstalled apps and optional Windows features you don't want (Copilot, Xbox, Teams, Bing apps and more) and remove them in one go. Most can be reinstalled from the same page.
 - **350+ tweaks** in 23 categories, including registry, privacy, AI and Copilot, debloat, network and security. Tweaks that don't fit your hardware are greyed out.
 - **Drivers, startup apps and quick tools:** spot old drivers, turn off startup apps, free RAM and clean junk.
 - **Profiles and updates:** export your setup and import it on another PC. Lagless tells you when a Windows update resets your tweaks, and when a new version is out.

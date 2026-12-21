@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apps;
 mod auth;
 mod catalog;
 mod engine;
@@ -262,6 +263,32 @@ async fn game_reset_exe(app: AppHandle, id: String) -> Result<serde_json::Value,
     blocking(app, move |s| games::reset_exe(s, &id)).await
 }
 
+/// Software & Apps page: installed state of every entry (read-only, cached; `refresh` reads again).
+#[tauri::command]
+async fn apps_status(app: AppHandle, refresh: bool) -> Result<serde_json::Value, String> {
+    blocking(app, move |s| Ok(apps::status(s, refresh))).await
+}
+
+/// Uninstalls entries by id. Names are looked up in the embedded list, never taken from the UI.
+#[tauri::command]
+async fn apps_uninstall(app: AppHandle, ids: Vec<String>) -> Result<Vec<apps::ItemResult>, String> {
+    require_unlock()?;
+    blocking(app, move |s| apps::uninstall(s, &ids)).await
+}
+
+/// Installs entries by id (Store apps through winget, extras and features through DISM).
+#[tauri::command]
+async fn apps_install(app: AppHandle, ids: Vec<String>) -> Result<Vec<apps::ItemResult>, String> {
+    require_unlock()?;
+    blocking(app, move |s| apps::install(s, &ids)).await
+}
+
+/// "Keep them": stop warning that Windows put these apps back.
+#[tauri::command]
+fn apps_forget(app: tauri::State<AppState>, ids: Vec<String>) {
+    apps::forget(&app.store, &ids);
+}
+
 /// Asks GitHub for the latest release. Err = couldn't tell (the UI stays quiet).
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<serde_json::Value, String> {
@@ -307,6 +334,13 @@ fn main() {
             "fast": fast,
             "full": full,
         });
+        std::fs::write(&args[2], serde_json::to_string_pretty(&report).unwrap()).expect("write report");
+        return;
+    }
+    // `lagless.exe --apps-status <file>` writes the Software & Apps status (read-only).
+    if args.len() == 3 && args[1] == "--apps-status" {
+        let app = AppState { catalog, store: Mutex::new(state::Store::load()) };
+        let report = apps::status(&app, true);
         std::fs::write(&args[2], serde_json::to_string_pretty(&report).unwrap()).expect("write report");
         return;
     }
@@ -357,7 +391,11 @@ fn main() {
             game_pick_exe,
             game_reset_exe,
             check_update,
-            run_update
+            run_update,
+            apps_status,
+            apps_uninstall,
+            apps_install,
+            apps_forget
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lagless");

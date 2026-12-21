@@ -1,0 +1,947 @@
+# Software & Apps page: Windows apps, Windows extras (capabilities) and optional features the user
+# can uninstall or put back. Lagless's own list. Loaded and checked by src/apps.rs.
+#
+# kind        appx (Store app, by package name) | capability (Windows extra) | feature (optional
+#             feature) | script (runs the linked `tweak`: apply removes, revert reinstalls)
+# appx        package names (Get-AppxPackage Name), removed for every user plus deprovisioned
+# capability  capability name without the ~~~~version part ("*" allowed for a family of names)
+# feature     optional feature name
+# store       Microsoft Store product id, installed with winget from the msstore source
+# winget      winget-source package id (used when there is no store id)
+# search      Store search text, opened when nothing can be installed directly
+# warn        what breaks without it (shown as a Warning pill and in the confirm dialog)
+# noreinstall Microsoft no longer offers it, so it can't come back once removed
+# gone        why it can't be reinstalled (shown with noreinstall)
+# restart     changing it usually needs a restart
+# hide_absent only listed when this PC has it at all
+# tweak       the older "Remove ..." tweak for this app (kept for history and the CTT preset)
+# enable_tweak a tweak whose apply installs it; this page then installs/removes through it
+# protocol_stub URL protocols that get a do-nothing handler after removal (removed again on reinstall)
+# keys        extra words for search
+
+# ============================================================ WINDOWS APPS: everyday tools
+
+[[app]]
+id = "paint"
+kind = "appx"
+group = "Everyday tools"
+name = "Paint"
+desc = "The built-in image editor for quick crops, markup and simple drawings."
+icon = "palette"
+appx = ["Microsoft.Paint"]
+store = "9PCFS5B6T72H"
+keys = "mspaint draw image"
+
+[[app]]
+id = "notepad"
+kind = "appx"
+group = "Everyday tools"
+name = "Notepad"
+desc = "The plain text editor with tabs. Opens .txt, .log and config files by default."
+icon = "file-text"
+appx = ["Microsoft.WindowsNotepad"]
+store = "9MSMLRH6LZF3"
+warn = "Text files lose their default app until you pick another editor."
+keys = "text editor txt"
+
+[[app]]
+id = "snipping_tool"
+kind = "appx"
+group = "Everyday tools"
+name = "Snipping Tool"
+desc = "Screenshots and short screen recordings. Behind the Win+Shift+S shortcut and the Print Screen key."
+icon = "crop"
+appx = ["Microsoft.ScreenSketch"]
+store = "9MZ95KL8MR0L"
+warn = "Win+Shift+S and Print Screen stop taking screenshots until it is back."
+keys = "screenshot snip capture print screen"
+
+[[app]]
+id = "calculator"
+kind = "appx"
+group = "Everyday tools"
+name = "Calculator"
+desc = "Standard, scientific and programmer calculator plus unit conversions."
+icon = "calculator"
+appx = ["Microsoft.WindowsCalculator"]
+store = "9WZDNCRFHVN5"
+keys = "calc math"
+
+[[app]]
+id = "photos"
+kind = "appx"
+group = "Everyday tools"
+name = "Photos"
+desc = "The default picture viewer and basic photo editor. The Store now lists it as Windows Photo Viewer."
+icon = "image"
+appx = ["Microsoft.Windows.Photos"]
+store = "9WZDNCRFJBH4"
+tweak = "apps_photos"
+warn = "Pictures lose their default viewer. Set another image viewer as default first."
+keys = "picture viewer image jpg png"
+
+[[app]]
+id = "camera"
+kind = "appx"
+group = "Everyday tools"
+name = "Camera"
+desc = "Takes photos and videos with your webcam. Video calls in other apps don't need it."
+icon = "camera"
+appx = ["Microsoft.WindowsCamera"]
+store = "9WZDNCRFJBBG"
+tweak = "apps_camera"
+keys = "webcam"
+
+[[app]]
+id = "media_player"
+kind = "appx"
+group = "Everyday tools"
+name = "Media Player"
+desc = "The modern music and video player that replaced Groove Music."
+icon = "play"
+appx = ["Microsoft.ZuneMusic"]
+store = "9WZDNCRFJ3PT"
+tweak = "apps_media_player"
+warn = "Music and video files lose their default player. Set another player first."
+keys = "groove music video mp3 mp4"
+
+[[app]]
+id = "sound_recorder"
+kind = "appx"
+group = "Everyday tools"
+name = "Sound Recorder"
+desc = "Records audio from your microphone to a file."
+icon = "mic"
+appx = ["Microsoft.WindowsSoundRecorder"]
+store = "9WZDNCRFHWKN"
+tweak = "apps_sound_recorder"
+keys = "voice audio microphone"
+
+[[app]]
+id = "terminal"
+kind = "appx"
+group = "Everyday tools"
+name = "Terminal"
+desc = "The tabbed command line for PowerShell, Command Prompt and WSL."
+icon = "terminal"
+appx = ["Microsoft.WindowsTerminal"]
+store = "9N0DX20HK701"
+warn = "Command windows fall back to the old console host. Scripts keep working."
+keys = "command prompt powershell cmd console"
+
+[[app]]
+id = "clock"
+kind = "appx"
+group = "Everyday tools"
+name = "Clock"
+desc = "Alarms, timers, a stopwatch and focus sessions."
+icon = "clock"
+appx = ["Microsoft.WindowsAlarms"]
+store = "9WZDNCRFJ3PR"
+tweak = "apps_alarms"
+keys = "alarm timer stopwatch focus"
+
+[[app]]
+id = "sticky_notes"
+kind = "appx"
+group = "Everyday tools"
+name = "Sticky Notes"
+desc = "Desktop notes that can sync with your Microsoft account."
+icon = "sticky-note"
+appx = ["Microsoft.MicrosoftStickyNotes"]
+store = "9NBLGGH4QGHW"
+tweak = "apps_sticky_notes"
+keys = "notes"
+
+# ============================================================ WINDOWS APPS: gaming & Xbox
+
+[[app]]
+id = "xbox_app"
+kind = "appx"
+group = "Gaming & Xbox"
+name = "Xbox app"
+desc = "The PC Xbox app for Game Pass, the Xbox Store and installing Xbox PC games."
+icon = "gamepad-2"
+appx = ["Microsoft.GamingApp"]
+store = "9MV0B5HZVK9Z"
+tweak = "apps_xbox_app"
+warn = "PC Game Pass and games bought in the Microsoft Store or Xbox app can't be installed, updated or launched without it."
+keys = "game pass gamepass microsoft store games"
+
+[[app]]
+id = "xbox_gamebar"
+kind = "appx"
+group = "Gaming & Xbox"
+name = "Xbox Game Bar"
+desc = "The Win+G overlay for clips, screenshots, performance widgets and party chat."
+icon = "gauge"
+appx = ["Microsoft.XboxGamingOverlay"]
+store = "9NZKPSTSNW4P"
+tweak = "apps_xbox_gamebar"
+warn = "Game clips and screenshots from Win+G stop working. On AMD Ryzen X3D CPUs (like the 7800X3D and 9800X3D), AMD's chipset driver uses Game Bar to spot games and move them onto the V-Cache cores, so games may run slower without it."
+protocol_stub = ["ms-gamebar", "ms-gamebarservices"]
+keys = "game bar win+g overlay capture record clip x3d vcache v-cache amd ryzen"
+
+[[app]]
+id = "xbox_identity"
+kind = "appx"
+group = "Gaming & Xbox"
+name = "Xbox Identity Provider"
+desc = "Signs PC games in to your Xbox account for achievements, friends and cloud saves."
+icon = "shield-check"
+appx = ["Microsoft.XboxIdentityProvider"]
+store = "9WZDNCRD1HKW"
+warn = "Games that use Xbox sign-in (Game Pass titles, Minecraft, Forza, Halo and others) can't sign in, sync saves or play online."
+keys = "xbox live sign in login account achievements"
+
+[[app]]
+id = "xbox_tcui"
+kind = "appx"
+group = "Gaming & Xbox"
+name = "Xbox Live in-game experience"
+desc = "The Xbox sign-in, friends and invite screens that games open on top of themselves."
+icon = "app-window"
+appx = ["Microsoft.Xbox.TCUI"]
+store = "9NKNC0LD5NN6"
+warn = "Games that show Xbox sign-in or friend screens get stuck or fail at that step."
+keys = "tcui xbox live sign in friends invite"
+
+[[app]]
+id = "xbox_speech"
+kind = "appx"
+group = "Gaming & Xbox"
+name = "Xbox speech-to-text overlay"
+desc = "Turns party chat voice into on-screen text, an accessibility option in Game Bar."
+icon = "message-square"
+appx = ["Microsoft.XboxSpeechToTextOverlay"]
+tweak = "apps_xbox_speech"
+search = "Xbox Game Bar"
+keys = "party chat accessibility captions"
+
+[[app]]
+id = "edge_game_assist"
+kind = "appx"
+group = "Gaming & Xbox"
+name = "Edge Game Assist"
+desc = "A small Edge browser you can open over a game from Game Bar for guides and chat."
+icon = "globe"
+appx = ["Microsoft.Edge.GameAssist"]
+tweak = "apps_game_assist"
+search = "Game Assist"
+keys = "edge browser overlay in-game"
+
+[[app]]
+id = "solitaire"
+kind = "appx"
+group = "Gaming & Xbox"
+name = "Solitaire & Casual Games"
+desc = "Microsoft's ad-supported card games collection."
+icon = "swords"
+appx = ["Microsoft.MicrosoftSolitaireCollection"]
+tweak = "apps_solitaire"
+search = "Microsoft Solitaire Collection"
+keys = "cards casual"
+
+# ============================================================ WINDOWS APPS: Microsoft 365 & communication
+
+[[app]]
+id = "onedrive"
+kind = "script"
+group = "Microsoft 365 & communication"
+name = "OneDrive"
+desc = "Cloud file sync that also backs up Desktop, Documents and Pictures if turned on. Files already on this PC stay."
+icon = "cloud"
+tweak = "apps_onedrive"
+winget = "Microsoft.OneDrive"
+warn = "Files stop syncing to the cloud. Files that are online-only (cloud icon) will no longer be available."
+keys = "cloud sync backup"
+
+[[app]]
+id = "outlook_new"
+kind = "appx"
+group = "Microsoft 365 & communication"
+name = "Outlook (new)"
+desc = "The new Outlook for Windows mail and calendar app. Classic Outlook from Office is separate."
+icon = "mail"
+appx = ["Microsoft.OutlookForWindows"]
+store = "9NRX63209R7B"
+tweak = "apps_outlook_new"
+keys = "email mail calendar"
+
+[[app]]
+id = "teams"
+kind = "appx"
+group = "Microsoft 365 & communication"
+name = "Microsoft Teams"
+desc = "Chat and video calls. The copy Windows preinstalls, for personal and work accounts."
+icon = "users"
+appx = ["MSTeams", "MicrosoftTeams"]
+store = "XP8BT8DW290MPQ"
+tweak = "apps_teams"
+keys = "chat meetings video call"
+
+[[app]]
+id = "todo"
+kind = "appx"
+group = "Microsoft 365 & communication"
+name = "Microsoft To Do"
+desc = "Task lists and reminders tied to your Microsoft account."
+icon = "list-checks"
+appx = ["Microsoft.Todos"]
+store = "9NBLGGH5R558"
+tweak = "apps_todo"
+keys = "tasks todo reminders"
+
+[[app]]
+id = "office_hub"
+kind = "appx"
+group = "Microsoft 365 & communication"
+name = "Microsoft 365 Copilot app"
+desc = "The Microsoft 365 (Office) launcher. Word, Excel and other installed Office apps are not affected."
+icon = "layout-dashboard"
+appx = ["Microsoft.MicrosoftOfficeHub"]
+store = "9WZDNCRD29V9"
+tweak = "apps_office_hub"
+keys = "office word excel hub launcher"
+
+[[app]]
+id = "phone_link"
+kind = "appx"
+group = "Microsoft 365 & communication"
+name = "Phone Link"
+desc = "Texts, calls, photos and notifications from your Android phone or iPhone on the PC."
+icon = "smartphone"
+appx = ["Microsoft.YourPhone"]
+store = "9NMPJ99VJBWV"
+tweak = "apps_phone_link"
+keys = "your phone android iphone sms"
+
+[[app]]
+id = "journal"
+kind = "appx"
+group = "Microsoft 365 & communication"
+name = "Microsoft Journal"
+desc = "A pen-first notebook for handwritten notes."
+icon = "file-text"
+appx = ["Microsoft.MicrosoftJournal"]
+store = "9N318R854RHH"
+tweak = "apps_journal"
+keys = "ink pen notes"
+
+[[app]]
+id = "onenote_w10"
+kind = "appx"
+group = "Microsoft 365 & communication"
+name = "OneNote for Windows 10"
+desc = "The old Store version of OneNote. The OneNote that comes with Office is separate."
+icon = "file-text"
+appx = ["Microsoft.Office.OneNote"]
+tweak = "apps_onenote"
+noreinstall = true
+gone = "Microsoft retired this version of OneNote and the Store no longer offers it."
+keys = "notes"
+
+[[app]]
+id = "mail_calendar"
+kind = "appx"
+group = "Microsoft 365 & communication"
+name = "Mail and Calendar"
+desc = "The retired Mail and Calendar apps that the new Outlook replaced."
+icon = "mail"
+appx = ["microsoft.windowscommunicationsapps"]
+tweak = "apps_mail_calendar"
+noreinstall = true
+gone = "Microsoft retired Mail and Calendar. The new Outlook replaces them."
+keys = "email"
+
+[[app]]
+id = "people"
+kind = "appx"
+group = "Microsoft 365 & communication"
+name = "People"
+desc = "The old contacts app that went with Mail and Calendar."
+icon = "users"
+appx = ["Microsoft.People"]
+tweak = "apps_people"
+noreinstall = true
+gone = "Retired together with Mail and Calendar. The Store no longer offers it."
+keys = "contacts"
+
+[[app]]
+id = "skype"
+kind = "appx"
+group = "Microsoft 365 & communication"
+name = "Skype"
+desc = "The Skype app. Microsoft shut down Skype in favour of Teams."
+icon = "message-square"
+appx = ["Microsoft.SkypeApp"]
+tweak = "apps_skype"
+noreinstall = true
+gone = "Skype has been shut down and can't be downloaded any more."
+
+# ============================================================ WINDOWS APPS: AI, news & web
+
+[[app]]
+id = "copilot"
+kind = "appx"
+group = "AI, news & web"
+name = "Copilot"
+desc = "Microsoft's AI chat assistant app and the provider that links it into Windows."
+icon = "sparkles"
+appx = ["Microsoft.Copilot", "Microsoft.Windows.Ai.Copilot.Provider"]
+store = "9NHT9RB2F4HD"
+tweak = "apps_copilot"
+keys = "ai chatbot assistant"
+
+[[app]]
+id = "widgets"
+kind = "appx"
+group = "AI, news & web"
+name = "Widgets (Web Experience Pack)"
+desc = "The Widgets board, its news feed and the weather on the taskbar."
+icon = "layout-dashboard"
+appx = ["MicrosoftWindows.Client.WebExperience"]
+store = "9MSSGKG348SP"
+tweak = "apps_news_widgets"
+warn = "The Widgets board and the taskbar weather go away. Some other widget hosts may stop working."
+keys = "news feed weather taskbar board"
+
+[[app]]
+id = "bing_search"
+kind = "appx"
+group = "AI, news & web"
+name = "Bing Search"
+desc = "Adds Bing web results and answers to Windows Search."
+icon = "search"
+appx = ["Microsoft.BingSearch"]
+store = "9NZBF4GT040C"
+tweak = "apps_bing_search"
+keys = "web search start menu"
+
+[[app]]
+id = "news"
+kind = "appx"
+group = "AI, news & web"
+name = "Microsoft News"
+desc = "MSN headlines and stories from many publishers."
+icon = "file-text"
+appx = ["Microsoft.BingNews"]
+store = "9WZDNCRFHVFW"
+tweak = "apps_bing_news"
+keys = "msn headlines"
+
+[[app]]
+id = "weather"
+kind = "appx"
+group = "AI, news & web"
+name = "MSN Weather"
+desc = "Forecasts, maps and weather alerts."
+icon = "cloud"
+appx = ["Microsoft.BingWeather"]
+store = "9WZDNCRFJ3Q2"
+tweak = "apps_bing_weather"
+keys = "forecast"
+
+[[app]]
+id = "cortana"
+kind = "appx"
+group = "AI, news & web"
+name = "Cortana"
+desc = "The voice assistant app Microsoft retired in favour of Copilot."
+icon = "mic"
+appx = ["Microsoft.549981C3F5F10"]
+tweak = "apps_cortana"
+noreinstall = true
+gone = "Cortana as a Windows app is retired and no longer offered."
+keys = "voice assistant"
+
+# ============================================================ WINDOWS APPS: help, family & extras
+
+[[app]]
+id = "get_help"
+kind = "appx"
+group = "Help & extras"
+name = "Get Help"
+desc = "Microsoft's support app with troubleshooters and chat with support."
+icon = "info"
+appx = ["Microsoft.GetHelp"]
+store = "9PKDZBMV1H3T"
+tweak = "apps_get_help"
+warn = "Some Settings troubleshooters open Get Help and won't run without it."
+keys = "support troubleshooter"
+
+[[app]]
+id = "tips"
+kind = "appx"
+group = "Help & extras"
+name = "Tips"
+desc = "Short how-tos about Windows features."
+icon = "info"
+appx = ["Microsoft.Getstarted"]
+tweak = "apps_tips"
+noreinstall = true
+gone = "Microsoft deprecated Tips and the Store no longer offers it."
+keys = "get started"
+
+[[app]]
+id = "feedback_hub"
+kind = "appx"
+group = "Help & extras"
+name = "Feedback Hub"
+desc = "Sends bug reports and suggestions to Microsoft. Needed for Windows Insider feedback."
+icon = "message-square"
+appx = ["Microsoft.WindowsFeedbackHub"]
+store = "9NBLGGH4R32N"
+tweak = "apps_feedback"
+keys = "insider bug report"
+
+[[app]]
+id = "quick_assist"
+kind = "appx"
+group = "Help & extras"
+name = "Quick Assist"
+desc = "Lets someone view or control your PC remotely to help. Popular with tech-support scammers."
+icon = "life-buoy"
+appx = ["MicrosoftCorporationII.QuickAssist"]
+store = "9P7BP5VNWKX5"
+tweak = "apps_quick_assist"
+keys = "remote help support scam"
+
+[[app]]
+id = "family"
+kind = "appx"
+group = "Help & extras"
+name = "Microsoft Family Safety"
+desc = "Screen time, content filters and activity reports for children's accounts."
+icon = "users"
+appx = ["MicrosoftCorporationII.MicrosoftFamily"]
+store = "9PDJDJS743XF"
+tweak = "apps_family"
+keys = "parental controls kids screen time"
+
+[[app]]
+id = "clipchamp"
+kind = "appx"
+group = "Help & extras"
+name = "Clipchamp"
+desc = "Microsoft's browser-style video editor."
+icon = "film"
+appx = ["Clipchamp.Clipchamp"]
+store = "9P1J8S7CCWWT"
+tweak = "apps_clipchamp"
+keys = "video editor"
+
+[[app]]
+id = "power_automate"
+kind = "appx"
+group = "Help & extras"
+name = "Power Automate"
+desc = "Records and runs desktop automation flows."
+icon = "zap"
+appx = ["Microsoft.PowerAutomateDesktop"]
+store = "9NFTCH6J7FHV"
+tweak = "apps_power_automate"
+keys = "automation flows macros rpa"
+
+[[app]]
+id = "movies_tv"
+kind = "appx"
+group = "Help & extras"
+name = "Movies & TV"
+desc = "Plays videos and films bought from Microsoft."
+icon = "film"
+appx = ["Microsoft.ZuneVideo"]
+store = "9WZDNCRFJ3P2"
+tweak = "apps_movies"
+keys = "video films player"
+
+[[app]]
+id = "wallet"
+kind = "appx"
+group = "Help & extras"
+name = "Wallet"
+desc = "The old Microsoft Pay wallet app."
+icon = "credit-card"
+appx = ["Microsoft.Wallet"]
+tweak = "apps_wallet"
+search = "Microsoft Pay"
+keys = "pay payments"
+
+[[app]]
+id = "maps"
+kind = "appx"
+group = "Help & extras"
+name = "Maps"
+desc = "The Windows Maps app with offline maps and directions."
+icon = "map"
+appx = ["Microsoft.WindowsMaps"]
+tweak = "apps_maps"
+noreinstall = true
+gone = "Microsoft deprecated Maps and took it out of the Store in 2025."
+keys = "directions navigation"
+
+[[app]]
+id = "dev_home"
+kind = "appx"
+group = "Help & extras"
+name = "Dev Home"
+desc = "A developer dashboard Microsoft has since retired."
+icon = "terminal"
+appx = ["Microsoft.Windows.DevHome"]
+tweak = "apps_devhome"
+noreinstall = true
+gone = "Microsoft retired Dev Home. Its Store page now offers a different app."
+keys = "developer"
+
+[[app]]
+id = "mixed_reality"
+kind = "appx"
+group = "Help & extras"
+name = "Mixed Reality Portal"
+desc = "Setup for Windows Mixed Reality headsets."
+icon = "monitor"
+appx = ["Microsoft.MixedReality.Portal"]
+tweak = "apps_mixed_reality"
+noreinstall = true
+gone = "Windows Mixed Reality was removed in Windows 11 24H2."
+keys = "vr headset wmr"
+
+[[app]]
+id = "paint3d"
+kind = "appx"
+group = "Help & extras"
+name = "Paint 3D"
+desc = "The 3D drawing app. Classic Paint is a separate app."
+icon = "palette"
+appx = ["Microsoft.MSPaint"]
+tweak = "apps_paint3d"
+noreinstall = true
+gone = "Microsoft removed Paint 3D from the Store in November 2024."
+keys = "3d"
+
+[[app]]
+id = "viewer_3d"
+kind = "appx"
+group = "Help & extras"
+name = "3D Viewer"
+desc = "Opens and rotates 3D model files."
+icon = "layers"
+appx = ["Microsoft.Microsoft3DViewer"]
+tweak = "apps_3d_viewer"
+noreinstall = true
+gone = "Microsoft removed 3D Viewer from the Store in July 2026."
+keys = "3d model"
+
+# ============================================================ WINDOWS APPS: preinstalled third-party
+
+[[app]]
+id = "linkedin"
+kind = "appx"
+group = "Preinstalled extras"
+name = "LinkedIn"
+desc = "The LinkedIn app some Windows installs come with."
+icon = "users"
+appx = ["7EE7776C.LinkedInforWindows"]
+store = "9WZDNCRFJ4Q7"
+tweak = "apps_linkedin"
+
+[[app]]
+id = "spotify"
+kind = "appx"
+group = "Preinstalled extras"
+name = "Spotify"
+desc = "The Store version of Spotify that some PCs ship with."
+icon = "music"
+appx = ["SpotifyAB.SpotifyMusic"]
+store = "9NCBCSZSJRSB"
+tweak = "apps_spotify"
+keys = "music"
+
+[[app]]
+id = "disney"
+kind = "appx"
+group = "Preinstalled extras"
+name = "Disney+"
+desc = "The Disney+ streaming app some PCs ship with."
+icon = "film"
+appx = ["Disney.37853FC22B2CE"]
+store = "9NXQXXLFST89"
+tweak = "apps_disney"
+keys = "streaming"
+
+# ============================================================ WINDOWS EXTRAS (capabilities)
+
+[[app]]
+id = "ie_mode"
+kind = "capability"
+group = "Windows extras"
+name = "Internet Explorer mode"
+desc = "Lets Edge open very old websites and intranet pages with the Internet Explorer engine."
+icon = "globe"
+capability = "Browser.InternetExplorer"
+restart = true
+keys = "ie11 legacy browser edge"
+
+[[app]]
+id = "wordpad"
+kind = "capability"
+group = "Windows extras"
+name = "WordPad"
+desc = "The simple rich-text editor for .rtf files."
+icon = "file-text"
+capability = "Microsoft.Windows.WordPad"
+noreinstall = true
+gone = "WordPad was removed from Windows starting with Windows 11 24H2."
+keys = "rtf"
+
+[[app]]
+id = "steps_recorder"
+kind = "capability"
+group = "Windows extras"
+name = "Steps Recorder"
+desc = "Records each click with a screenshot so you can show someone what went wrong. Deprecated by Microsoft."
+icon = "camera"
+capability = "App.StepsRecorder"
+keys = "psr problem steps"
+
+[[app]]
+id = "powershell_ise"
+kind = "capability"
+group = "Windows extras"
+name = "PowerShell ISE"
+desc = "The classic graphical script editor for Windows PowerShell."
+icon = "terminal"
+capability = "Microsoft.Windows.PowerShell.ISE"
+keys = "script editor"
+
+[[app]]
+id = "math_recognizer"
+kind = "capability"
+group = "Windows extras"
+name = "Math Recognizer"
+desc = "Handwriting recognition for math equations, used by pen apps."
+icon = "calculator"
+capability = "MathRecognizer"
+keys = "math input panel pen ink"
+
+[[app]]
+id = "wmp_legacy"
+kind = "capability"
+group = "Windows extras"
+name = "Windows Media Player Legacy"
+desc = "The classic Windows Media Player 12. Some old games and apps play media through it."
+icon = "play"
+capability = "Media.WindowsMediaPlayer"
+restart = true
+keys = "wmp media player classic"
+
+[[app]]
+id = "notepad_legacy"
+kind = "capability"
+group = "Windows extras"
+name = "Notepad (classic)"
+desc = "The old notepad.exe kept as a fallback when the Notepad app isn't installed."
+icon = "file-text"
+capability = "Microsoft.Windows.Notepad.System"
+keys = "notepad.exe legacy"
+
+[[app]]
+id = "paint_legacy"
+kind = "capability"
+group = "Windows extras"
+name = "Paint (classic)"
+desc = "The old mspaint.exe from before Paint became a Store app."
+icon = "palette"
+capability = "Microsoft.Windows.MSPaint"
+noreinstall = true
+gone = "Microsoft doesn't offer classic Paint on Windows versions that include the Paint app."
+keys = "mspaint legacy"
+
+[[app]]
+id = "quick_assist_legacy"
+kind = "capability"
+group = "Windows extras"
+name = "Quick Assist (classic)"
+desc = "The old built-in Quick Assist from before it moved to the Store."
+icon = "life-buoy"
+capability = "App.Support.QuickAssist"
+noreinstall = true
+gone = "Replaced by the Quick Assist Store app; Microsoft no longer offers this version."
+keys = "remote help legacy"
+
+[[app]]
+id = "openssh_client"
+kind = "capability"
+group = "Windows extras"
+name = "OpenSSH Client"
+desc = "The ssh and scp commands for connecting to servers, routers and game servers."
+icon = "terminal"
+capability = "OpenSSH.Client"
+warn = "ssh, scp and git over SSH stop working from the command line."
+keys = "ssh scp sftp"
+
+[[app]]
+id = "openssh_server"
+kind = "capability"
+group = "Windows extras"
+name = "OpenSSH Server"
+desc = "Lets other computers sign in to this PC over SSH. Off by default; only add it if you need it."
+icon = "shield"
+capability = "OpenSSH.Server"
+keys = "ssh sshd remote"
+
+[[app]]
+id = "vbscript"
+kind = "capability"
+group = "Windows extras"
+name = "VBScript"
+desc = "The old scripting engine behind .vbs files. Deprecated, and a common way malware starts."
+icon = "binary"
+capability = "VBSCRIPT"
+warn = "Some old installers, game launchers and work scripts still use .vbs files and fail without it."
+keys = "vbs wscript cscript security"
+
+[[app]]
+id = "fax_scan"
+kind = "capability"
+group = "Windows extras"
+name = "Windows Fax and Scan"
+desc = "Sends faxes through a fax modem and scans documents from older scanners."
+icon = "printer"
+capability = "Print.Fax.Scan"
+keys = "fax scanner"
+
+[[app]]
+id = "wireless_display"
+kind = "capability"
+group = "Windows extras"
+name = "Wireless Display"
+desc = "Lets phones and other PCs project their screen onto this PC. Not needed to cast from this PC."
+icon = "monitor"
+capability = "App.WirelessDisplay.Connect"
+keys = "miracast project cast connect"
+
+[[app]]
+id = "hello_face"
+kind = "capability"
+group = "Windows extras"
+name = "Windows Hello Face"
+desc = "Face sign-in with an infrared camera."
+icon = "camera"
+capability = "Hello.Face.*"
+hide_absent = true
+warn = "Face sign-in stops working. You sign in with your PIN or password instead."
+keys = "windows hello face recognition sign in biometrics"
+
+# ============================================================ OPTIONAL FEATURES
+
+[[app]]
+id = "recall"
+kind = "feature"
+group = "Optional features"
+name = "Recall"
+desc = "Saves snapshots of your screen so you can search what you've seen. Copilot+ PCs only."
+icon = "eye-off"
+feature = "Recall"
+restart = true
+hide_absent = true
+keys = "ai snapshots copilot privacy"
+
+[[app]]
+id = "wsl"
+kind = "feature"
+group = "Optional features"
+name = "Windows Subsystem for Linux"
+desc = "Runs Linux distributions like Ubuntu side by side with Windows."
+icon = "terminal"
+feature = "Microsoft-Windows-Subsystem-Linux"
+restart = true
+keys = "wsl ubuntu linux bash"
+
+[[app]]
+id = "vm_platform"
+kind = "feature"
+group = "Optional features"
+name = "Virtual Machine Platform"
+desc = "The virtualization layer WSL 2 and some Android emulators need."
+icon = "layers"
+feature = "VirtualMachinePlatform"
+restart = true
+warn = "Turning it on runs Windows on top of the hypervisor, which can cost a little gaming performance. Turning it off stops WSL 2."
+keys = "wsl2 virtualization hypervisor android emulator"
+
+[[app]]
+id = "hypervisor_platform"
+kind = "feature"
+group = "Optional features"
+name = "Windows Hypervisor Platform"
+desc = "Lets third-party emulators and VM apps (BlueStacks, Android Studio, VMware) run on the Windows hypervisor."
+icon = "layers"
+feature = "HypervisorPlatform"
+restart = true
+keys = "whp emulator bluestacks vmware virtualbox"
+
+[[app]]
+id = "hyperv"
+kind = "feature"
+group = "Optional features"
+name = "Hyper-V"
+desc = "Microsoft's full virtual machine manager. Windows Pro or higher."
+icon = "app-window"
+feature = "Microsoft-Hyper-V-All"
+restart = true
+warn = "Turning it on runs Windows on top of the hypervisor, which can cost a little gaming performance."
+keys = "virtual machine vm hypervisor"
+
+[[app]]
+id = "sandbox"
+kind = "feature"
+group = "Optional features"
+name = "Windows Sandbox"
+desc = "A throwaway Windows desktop for testing downloads and mod installers safely. Same switch as the Security page."
+icon = "shield"
+feature = "Containers-DisposableClientVM"
+enable_tweak = "sec_sandbox_on"
+restart = true
+keys = "sandbox test safe isolated"
+
+[[app]]
+id = "netfx3"
+kind = "feature"
+group = "Optional features"
+name = ".NET Framework 3.5"
+desc = "The older .NET runtime (2.0 and 3.0 included) that many older games and tools need."
+icon = "binary"
+feature = "NetFx3"
+warn = "Older games, launchers and tools built on .NET 2.0 to 3.5 stop starting."
+keys = "dotnet net framework runtime"
+
+[[app]]
+id = "telnet"
+kind = "feature"
+group = "Optional features"
+name = "Telnet Client"
+desc = "The telnet command for testing network ports and talking to old devices. Deprecated by Microsoft."
+icon = "terminal"
+feature = "TelnetClient"
+keys = "network port test"
+
+[[app]]
+id = "tftp"
+kind = "feature"
+group = "Optional features"
+name = "TFTP Client"
+desc = "The tftp command, mostly for flashing routers and network gear."
+icon = "download"
+feature = "TFTP"
+keys = "router firmware"
+
+[[app]]
+id = "xps_writer"
+kind = "feature"
+group = "Optional features"
+name = "Microsoft XPS Document Writer"
+desc = "A print-to-file printer for the XPS format, which almost nothing uses any more."
+icon = "printer"
+feature = "Printing-XPSServices-Features"
+keys = "printer xps"

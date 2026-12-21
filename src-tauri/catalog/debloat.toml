@@ -96,6 +96,8 @@ sfc.exe /scannow | Out-String | ForEach-Object { ($_ -replace "`0", '').Trim().S
 '''
 
 # ============================================================ REMOVE MICROSOFT APPS
+# The Software & Apps page (catalog/apps.toml) shows these apps as cards; each apps_* tweak is
+# linked from exactly one entry there (`tweak = ...`). They stay here for history, undo and CTT.
 
 [[tweak]]
 id = "apps_onedrive"
@@ -111,7 +113,12 @@ winget uninstall --id Microsoft.OneDrive -e --silent --accept-source-agreements 
 foreach ($s in "$env:SystemRoot\System32\OneDriveSetup.exe", "$env:SystemRoot\SysWOW64\OneDriveSetup.exe") { if (Test-Path $s) { Start-Process $s '/uninstall' -Wait } }
 'OneDrive removed. Files in your OneDrive folder were kept.'
 '''
-undo = '''winget install --id Microsoft.OneDrive -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Select-Object -Last 1'''
+undo = '''
+$o = winget install --id Microsoft.OneDrive -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Select-Object -Last 1
+# 0, no applicable upgrade, already installed: anything else means OneDrive did not come back.
+if ($LASTEXITCODE -notin 0, -1978335189, -1978335135) { throw "winget could not install OneDrive (code $LASTEXITCODE). $o" }
+$o
+'''
 check = '''-not (Test-Path "$env:LOCALAPPDATA\Microsoft\OneDrive\OneDrive.exe") -and -not (Test-Path "${env:ProgramFiles}\Microsoft OneDrive\OneDrive.exe") -and -not (Test-Path "${env:ProgramFiles(x86)}\Microsoft OneDrive\OneDrive.exe")'''
 
 [[tweak]]

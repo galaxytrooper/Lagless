@@ -53,12 +53,36 @@ let games = [
   }
 }
 const gameCopy = (g) => ({ ...g, state: { ...g.state } });
+// Software & Apps: a typical PC with some Microsoft apps already gone, a few extras and features on,
+// two apps (Copilot, Bing Search) that "Windows put back" after the user removed them (?noappsback
+// hides that banner). Without ?admin, extras the registry doesn't list read as unknown. Removing Edge
+// Game Assist fails and Solitaire has no direct download, so installing it opens the Store.
+const APP_ON = new Set(['paint', 'notepad', 'snipping_tool', 'calculator', 'photos', 'camera', 'media_player', 'terminal', 'clock', 'sticky_notes',
+  'xbox_app', 'xbox_gamebar', 'xbox_identity', 'xbox_tcui', 'xbox_speech', 'edge_game_assist', 'onedrive', 'outlook_new', 'teams', 'todo',
+  'office_hub', 'phone_link', 'mail_calendar', 'copilot', 'widgets', 'bing_search', 'news', 'weather', 'get_help', 'tips', 'feedback_hub',
+  'quick_assist', 'clipchamp', 'spotify', 'math_recognizer', 'wmp_legacy', 'notepad_legacy', 'openssh_client', 'steps_recorder', 'vbscript',
+  'powershell_ise', 'netfx3', 'vm_platform', 'xps_writer']);
+const APP_ABSENT = new Set(['recall', 'hello_face', 'wordpad', 'paint_legacy', 'quick_assist_legacy']);
+const APP_UNKNOWN_NOADMIN = new Set(['ie_mode', 'fax_scan', 'wireless_display']);
+const appState = {};
+for (const a of catalog.apps ?? []) appState[a.id] = { installed: APP_ON.has(a.id) && !APP_ABSENT.has(a.id), available: !APP_ABSENT.has(a.id), pending: false };
+appState.vm_platform.pending = true;
+let appsRemoved = new URLSearchParams(location.search).has('noappsback') ? [] : ['copilot', 'bing_search', 'solitaire'];
+function appsStatusMock() {
+  const admin = new URLSearchParams(location.search).has('admin');
+  const items = {};
+  for (const a of catalog.apps ?? []) {
+    const s = appState[a.id], needsAdmin = a.kind === 'capability' || a.kind === 'feature';
+    items[a.id] = { installed: !admin && APP_UNKNOWN_NOADMIN.has(a.id) ? null : s.installed, available: s.available, provisioned: admin ? s.installed && a.kind === 'appx' : null, pending: s.pending, needs_admin: needsAdmin };
+  }
+  return { admin, ms: 1840, ok: true, error: '', winget: true, sources: { appx: admin ? 'all users' : 'this user', capabilities: admin ? 'dism' : 'registry', features: admin ? 'dism' : 'cim' }, items, removed: [...appsRemoved] };
+}
 const auth = { polls: 0, checks: 0, starred: false, signedOut: false };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function invoke(cmd, args = {}) {
   switch (cmd) {
-    case 'boot': return { admin: new URLSearchParams(location.search).has('admin'), version: '2.1.0', session: SESSION, catalog };
+    case 'boot': return { admin: new URLSearchParams(location.search).has('admin'), version: '2.1.1', session: SESSION, catalog };
     case 'get_status': {
       await sleep(args.scripts ? 900 : 60);
       const out = {};
@@ -191,7 +215,7 @@ export async function invoke(cmd, args = {}) {
       await sleep(400);
       const ids = ['fse_game_mode', 'kbm_mouse_accel_off', 'gpu_hags', 'power_ultimate', 'net_nagle_off', 'kbm_touchpad_no_palm_delay', 'tel_advertising_id', 'bcd_platform_tick']
         .filter((id) => catalog.tweaks.some((t) => t.id === id && t.kind === 'toggle'));
-      return { file: 'Friend’s gaming PC.lagless', version: '2.1.0', created: Math.floor(Date.now() / 1000) - 3 * 86400, ids, unknown: ['future_tweak_xyz'],
+      return { file: 'Friend’s gaming PC.lagless', version: '2.1.1', created: Math.floor(Date.now() / 1000) - 3 * 86400, ids, unknown: ['future_tweak_xyz'],
         startup: [{ source: 'hkcu', name: 'Discord', enabled: false }, { source: 'hkcu', name: 'Steam', enabled: true }, { source: 'fcu', name: 'Spotify.lnk', enabled: false }], theme: 'ocean' };
     }
     // ?update in the URL makes a newer release show up; add &portable for a downloaded (not installed) copy.
@@ -203,6 +227,33 @@ export async function invoke(cmd, args = {}) {
         notes: newer ? '## Lagless 2.2.0\n\nA sample release for the preview.\n\n### New\n- **Profiles:** export your tweaks and load them on another PC.\n- **Updates:** Lagless tells you when a new version is out.\n\n```powershell\nirm https://example.invalid | iex\n```\n<script>alert(1)</script> stays plain text.' : '' };
     }
     case 'run_update': await sleep(300); throw new Error('Preview mode: the installer only runs in the app');
+    case 'apps_status': await sleep(args.refresh ? 900 : 1400); return appsStatusMock();
+    case 'apps_forget': appsRemoved = appsRemoved.filter((x) => !args.ids.includes(x)); return null;
+    case 'apps_uninstall':
+    case 'apps_install': {
+      const install = cmd === 'apps_install';
+      const out = [];
+      for (const id of args.ids) {
+        await sleep(700);
+        const a = catalog.apps.find((x) => x.id === id);
+        if (!a) throw new Error(`Unknown app '${id}'`);
+        const r = { id, name: a.name, ok: true, message: '', restart: false, store_opened: false };
+        if (!install && id === 'edge_game_assist') { r.ok = false; r.message = 'Deployment failed with HRESULT 0x80073CFA: removal failed. (preview)'; }
+        else if (install && a.noreinstall) { r.ok = false; r.message = `Can’t reinstall ${a.name}. ${a.gone}`; }
+        else if (install && a.kind === 'appx' && !a.store) { r.store_opened = true; r.message = `${a.name} has no direct download. Opened its Microsoft Store page; install it there.`; }
+        else {
+          appState[id].installed = install;
+          r.restart = a.kind === 'feature' && a.restart;
+          appState[id].pending = r.restart;
+          r.message = `${install ? 'Installed' : 'Removed'} ${a.name} (preview)`;
+          if (install) appsRemoved = appsRemoved.filter((x) => x !== id); else if (!appsRemoved.includes(id)) appsRemoved.push(id);
+        }
+        if (r.store_opened) appsRemoved = appsRemoved.filter((x) => x !== id);
+        history.unshift({ t: Date.now() / 1000, id: `app:${id}`, name: `${install ? 'Installed' : 'Removed'} ${a.name}`, op: 'run', ok: r.ok, msg: r.ok ? 'Preview only, nothing changed' : r.message, s: SESSION });
+        out.push(r);
+      }
+      return out;
+    }
     default: throw new Error(`Preview mode: ${cmd} is not available`);
   }
 }

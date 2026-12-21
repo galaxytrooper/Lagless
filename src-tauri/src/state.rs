@@ -48,6 +48,16 @@ pub struct Games {
     pub backups: BTreeMap<String, GameBackup>,
 }
 
+/// Software & Apps page: what the user removed there (to notice Windows putting it back) and the
+/// protocol handler keys Lagless created after removing an app (deleted again on reinstall).
+#[derive(Serialize, Deserialize, Default)]
+pub struct AppsState {
+    #[serde(default)]
+    pub removed: BTreeSet<String>,
+    #[serde(default)]
+    pub stubs: Vec<String>,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct HistoryEntry {
     pub t: u64,
@@ -78,6 +88,9 @@ pub struct Store {
     /// Added games, chosen exes and per-game switch backups.
     #[serde(default)]
     pub games: Games,
+    /// Apps removed on the Software & Apps page.
+    #[serde(default)]
+    pub apps: AppsState,
     /// The build changed between the last launch and this one (not saved).
     #[serde(skip)]
     pub build_changed: bool,
@@ -215,6 +228,7 @@ mod tests {
         assert_eq!(s.history[0].s, 0);
         assert!(s.build.is_empty() && s.drift_dismissed.is_empty());
         assert!(s.games.added.is_empty() && s.games.backups.is_empty());
+        assert!(s.apps.removed.is_empty() && s.apps.stubs.is_empty());
     }
 
     #[test]

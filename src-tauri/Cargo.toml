@@ -1,6 +1,6 @@
 [package]
 name = "lagless"
-version = "2.1.0"
+version = "2.1.1"
 edition = "2021"
 description = "Lagless: Windows performance, gaming and privacy tweaks"
 license = "MIT"

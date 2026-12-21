@@ -295,6 +295,8 @@ pub struct UiCatalog {
     pub presets: Vec<Preset>,
     pub levels: Vec<Level>,
     pub tweaks: Vec<UiTweak>,
+    /// Software & Apps page entries.
+    pub apps: Vec<crate::apps::App>,
 }
 
 pub struct Catalog {
@@ -303,6 +305,7 @@ pub struct Catalog {
     pub presets: Vec<Preset>,
     pub levels: Vec<Level>,
     pub tweaks: Vec<Tweak>,
+    pub apps: Vec<crate::apps::App>,
     index: HashMap<String, usize>,
 }
 
@@ -510,7 +513,10 @@ impl Catalog {
             l.members = seen.clone();
         }
 
-        Ok(Catalog { groups, categories, presets, levels, tweaks, index })
+        let apps = crate::apps::load()?;
+        crate::apps::check_links(&apps, &tweaks)?;
+
+        Ok(Catalog { groups, categories, presets, levels, tweaks, apps, index })
     }
 
     pub fn get(&self, id: &str) -> Result<&Tweak, String> {
@@ -547,6 +553,7 @@ impl Catalog {
                     undo: t.undo.as_ref().map(|s| s.trim().to_string()),
                 })
                 .collect(),
+            apps: self.apps.clone(),
         }
     }
 }

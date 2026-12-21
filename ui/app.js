@@ -51,6 +51,18 @@ const S = {
   gamesBusy: false, // a file picker or remove is open
   gameBusy: new Map(), // `${game id}|${switch}` -> turning on (true) or off (false)
   gameQuery: '',
+  appList: [], // Software & Apps entries from the catalog
+  appById: new Map(),
+  apps: null, // their status: { admin, items: { id: { installed, available, provisioned, pending, needs_admin } }, removed, ... }
+  appsLoading: false,
+  appsReload: false, // a forced reload waits for the read in flight
+  appsBusy: false, // an uninstall/install run is going
+  appSel: new Set(), // picked ids
+  appRun: new Map(), // id -> 'install' | 'uninstall' while it runs
+  appLast: {}, // id -> last result from this session
+  appQuery: '',
+  appView: (() => { try { return localStorage.getItem('lagless-apps-view') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } })(),
+  appsShowGone: false,
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -384,6 +396,7 @@ function renderView({ animate = true } = {}) {
   else if (c.view === 'startup') v.innerHTML = startupHtml(c);
   else if (c.view === 'doctor') v.innerHTML = doctorHtml(c);
   else if (c.view === 'games') v.innerHTML = gamesHtml(c);
+  else if (c.view === 'apps') v.innerHTML = appsHtml(c);
   else v.innerHTML = categoryHtml(c);
 
   if (animate && !reduced()) {
@@ -401,6 +414,7 @@ function renderView({ animate = true } = {}) {
   if (c?.view === 'bios') loadBios();
   if (c?.view === 'startup') loadStartup();
   if (c?.view === 'games') loadGames();
+  if (c?.view === 'apps') { renderAppsChrome(); loadApps(); }
 }
 
 // ---------------------------------------------------------------- banners & status
@@ -425,6 +439,15 @@ function renderBanners() {
       <button class="btn btn-ghost btn-sm" data-act="drift-dismiss">Dismiss</button>
       <button class="btn btn-secondary btn-sm" data-act="drift-reapply"><span class="lbl">${icon('rotate-ccw')}Re-apply</span></button></div>`;
   }
+  const back = appsBack();
+  if (back.length) {
+    const n = back.length;
+    html += `<div class="banner drift apps-back">${icon('package-plus')}<div class="grow"><p><strong>Windows put back ${plural(n, 'app')} you removed.</strong> Windows updates sometimes reinstall apps.
+      <button class="link-btn" data-act="appsback-list" aria-expanded="false" aria-controls="appsback-list">Show which</button></p>
+      <ul class="drift-list" id="appsback-list" hidden>${back.map((a) => `<li>${esc(a.name)}</li>`).join('')}</ul></div>
+      <button class="btn btn-ghost btn-sm" data-act="appsback-keep">Keep them</button>
+      <button class="btn btn-secondary btn-sm" data-act="appsback-remove"><span class="lbl">${icon('trash-2')}Remove again</span></button></div>`;
+  }
   if (S.update && !S.updateLater) {
     html += `<div class="banner update">${icon('circle-arrow-up')}<p><strong>Lagless ${esc(S.update.latest)} is out.</strong> You have ${esc(S.version)}.</p>
       <button class="btn btn-ghost btn-sm" data-act="update-later">Later</button>
@@ -432,6 +455,7 @@ function renderBanners() {
       <button class="btn btn-primary btn-sm" data-act="update-run"><span class="lbl">${icon('download')}Update</span></button></div>`;
   }
   $('#banners').innerHTML = html;
+  syncBannersH();
   const u = S.user;
   $('#user-chip').innerHTML = `${u?.login ? `<div class="user-chip">${u.avatar ? `<img src="${esc(u.avatar)}" alt="" width="26" height="26">` : ''}<span class="grow"><strong>@${esc(u.login)}</strong><small>Starred ${icon('star')}</small></span>
       <button class="tb-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${icon('log-out')}</button></div>` : ''}`;
@@ -1429,6 +1453,368 @@ async function removeGame(id) {
   } finally { S.gamesBusy = false; }
 }
 
+// ---------------------------------------------------------------- Software & Apps
+// Windows apps, extras (capabilities) and optional features from Lagless's own list. Pick some,
+// then uninstall or install them in one go. Status comes from one PowerShell read (cached by the
+// backend); every change goes through the backend by id and shows in Activity.
+const APP_SECTIONS = [
+  ['apps', 'Windows apps', 'Store apps that come with Windows.', (a) => a.kind === 'appx' || a.kind === 'script'],
+  ['extras', 'Windows extras', 'Optional parts of Windows, the same list as Settings, Optional features.', (a) => a.kind === 'capability'],
+  ['features', 'Optional features', 'Windows features you turn on or off. Most finish after a restart.', (a) => a.kind === 'feature'],
+];
+const APPS_VIEW_KEY = 'lagless-apps-view';
+const appById = (id) => S.appById.get(id);
+const appNeedsAdmin = (a) => a.kind === 'capability' || a.kind === 'feature';
+const appSt = (a) => S.apps?.items?.[a.id] ?? null;
+const appWords = (a) => `${a.name} ${a.desc} ${a.group} ${a.keys ?? ''} ${(a.appx ?? []).join(' ')} ${a.capability ?? ''} ${a.feature ?? ''}`.toLowerCase();
+
+// Hidden: things this PC doesn't have at all (Recall, Hello Face), and retired apps that are gone
+// already (nothing to do with them) unless the user asks to see those.
+function appShown(a) {
+  const st = appSt(a);
+  if (st?.available === false && a.hide_absent) return false;
+  if (a.noreinstall && st && st.installed !== true && !S.appsShowGone) return false;
+  return true;
+}
+const appMatches = (a, q) => q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => appWords(a).includes(w));
+const appsVisible = () => S.appList.filter((a) => appShown(a) && appMatches(a, S.appQuery));
+
+// Why an item can't be picked right now ('' = it can).
+function appLock(a) {
+  if (S.appRun.has(a.id)) return 'busy';
+  if (appNeedsAdmin(a) && !S.admin) return 'admin';
+  const st = appSt(a);
+  if (st?.available === false) return 'absent';
+  if (a.noreinstall && st && st.installed !== true) return 'gone';
+  return '';
+}
+const appCanRemove = (a) => !!S.apps && !appLock(a) && appSt(a)?.installed !== false;
+const appCanInstall = (a) => !!S.apps && !appLock(a) && appSt(a)?.installed !== true && !a.noreinstall;
+const appSelected = () => S.appList.filter((a) => S.appSel.has(a.id) && !appLock(a));
+
+function appPills(a) {
+  const st = appSt(a), run = S.appRun.get(a.id), last = S.appLast[a.id];
+  const pill = (cls, ic, text, tip = '') => `<span class="pill ${cls}"${tip ? ` title="${esc(tip)}"` : ''}>${icon(ic)}${esc(text)}</span>`;
+  const out = [];
+  if (run) out.push(`<span class="pill busy"><span class="spinner" aria-hidden="true"></span>${run === 'install' ? 'Installing…' : 'Removing…'}</span>`);
+  else if (!S.apps) out.push('<span class="pill muted"><span class="spinner" aria-hidden="true"></span>Checking…</span>');
+  else if (st?.available === false) out.push(pill('muted', 'minus', 'Not on this PC', 'This version of Windows doesn’t include or offer it.'));
+  else if (st?.installed === true) out.push(pill('ok', 'check', 'Installed', st.provisioned ? 'Also set up for new user accounts.' : ''));
+  else if (st?.installed === false) out.push(pill('muted', 'minus', 'Not installed'));
+  else out.push(pill('muted', 'info', 'Status unknown', S.admin ? 'Windows didn’t report this one.' : 'Restart Lagless as administrator to check it.'));
+  if (st?.pending) out.push(pill('info', 'power', 'Restart to finish', 'A change to this is waiting for a restart.'));
+  else if (a.restart) out.push(pill('info', 'power', 'Restart needed', 'Turning this on or off finishes after a restart.'));
+  if (a.warn) out.push(pill('warn', 'triangle-alert', 'Warning', a.warn));
+  if (a.noreinstall) out.push(pill('danger', 'flag', 'Can’t reinstall', a.gone));
+  if (appNeedsAdmin(a) && !S.admin) out.push(pill('admin', 'shield', 'Needs admin', 'Restart Lagless as administrator to change this.'));
+  if (last && !last.ok && !run) out.push(pill('danger', 'x', 'Failed', last.message));
+  return out.join('');
+}
+
+function appCardHtml(a) {
+  const lock = appLock(a), st = appSt(a);
+  const sel = S.appSel.has(a.id) && !lock;
+  const cls = ['appc', 'fx', sel && 'is-sel', lock && lock !== 'busy' && 'is-locked', st?.installed === true && 'is-in', lock === 'busy' && 'is-busy'].filter(Boolean).join(' ');
+  // Screen readers get the warning texts the pills only show on hover.
+  const more = [a.warn && `Warning: ${a.warn}`, a.noreinstall && `Can’t reinstall: ${a.gone}`, lock === 'admin' && 'Needs administrator rights.'].filter(Boolean).join(' ');
+  return `<label class="${cls}" data-app="${a.id}">
+    <input type="checkbox" class="appc-check" ${sel ? 'checked' : ''} ${lock ? 'disabled' : ''} aria-labelledby="appn-${a.id}" aria-describedby="appd-${a.id}">
+    <span class="appc-box" aria-hidden="true">${icon('check')}</span>
+    <span class="appc-icon" aria-hidden="true">${icon(a.icon)}</span>
+    <span class="appc-main"><span class="appc-name" id="appn-${a.id}">${esc(a.name)}</span><span class="appc-desc">${esc(a.desc)}</span>
+      <span class="appc-pills">${appPills(a)}</span></span>
+    <span class="sr-only" id="appd-${a.id}">${esc(a.desc)} ${esc(more)}</span>
+  </label>`;
+}
+
+function appsBodyHtml() {
+  const q = S.appQuery.trim();
+  let h = '', total = 0;
+  for (const [key, title, blurb, test] of APP_SECTIONS) {
+    const items = S.appList.filter((a) => test(a) && appShown(a) && appMatches(a, q));
+    total += items.length;
+    if (!items.length) continue;
+    const inst = S.apps ? items.filter((a) => appSt(a)?.installed === true).length : null;
+    h += `<section class="apps-sec" aria-labelledby="apps-h-${key}"><div class="section-title"><h2 id="apps-h-${key}">${title}</h2><p>${inst != null ? `${inst} of ${items.length} installed · ` : ''}${blurb}</p></div>`;
+    if (key === 'apps' && !q) {
+      for (const g of [...new Set(items.map((a) => a.group))]) {
+        h += `<h3 class="apps-group">${esc(g)}</h3><div class="apps-grid">${items.filter((a) => a.group === g).map(appCardHtml).join('')}</div>`;
+      }
+    } else {
+      h += `<div class="apps-grid">${items.map(appCardHtml).join('')}</div>`;
+    }
+    h += '</section>';
+  }
+  if (!total) h = `<div class="empty">${icon('search')}<p>Nothing matches “${esc(q)}”.</p></div>`;
+  const gone = S.apps ? S.appList.filter((a) => a.noreinstall && appSt(a) && appSt(a).installed !== true && appMatches(a, q)).length : 0;
+  if (gone) {
+    h += `<p class="apps-more">${icon('flag')}<span>${S.appsShowGone ? `Showing ${plural(gone, 'retired item')} Microsoft no longer offers. ${gone > 1 ? 'They aren’t' : 'It isn’t'} on this PC.` : `${plural(gone, 'retired item')} Microsoft no longer offers ${gone > 1 ? 'are' : 'is'} hidden because ${gone > 1 ? 'they aren’t' : 'it isn’t'} on this PC.`}
+      <button class="link-btn" data-act="apps-gone">${S.appsShowGone ? 'Hide' : 'Show'}</button></span></p>`;
+  }
+  return h;
+}
+
+function appsSelBox(kind, label) {
+  return `<label class="chk"><input type="checkbox" data-sel="${kind}"><span>${label}</span></label>`;
+}
+
+function appsHtml(c) {
+  const viewBtn = (v, ic, label) => `<button data-act="apps-view" data-v="${v}" aria-pressed="${S.appView === v}" aria-label="${label}" title="${label}">${icon(ic)}</button>`;
+  return `<header class="page-head apps-head"><div class="page-icon">${icon(c.icon)}</div>
+      <div class="grow"><h1>${esc(c.name)}</h1><p>${esc(c.blurb)}</p></div></header>
+    <div class="apps-tools" role="region" aria-label="Search and actions">
+      <div class="apps-bar">
+        <label class="game-search apps-search">${icon('search')}<input type="search" class="field" id="apps-q" placeholder="Search apps and features" aria-label="Search apps and features" value="${esc(S.appQuery)}" autocomplete="off" spellcheck="false"></label>
+        <span class="spacer"></span>
+        <button class="btn btn-ghost btn-sm" data-act="apps-refresh" aria-label="Refresh status"><span class="lbl">${icon('rotate-ccw')}Refresh</span></button>
+        <button class="btn btn-secondary btn-sm" data-act="apps-install" id="apps-install"><span class="lbl">${icon('download')}<span data-l>Install selected</span></span></button>
+        <button class="btn btn-danger btn-sm" data-act="apps-uninstall" id="apps-uninstall"><span class="lbl">${icon('trash-2')}<span data-l>Uninstall selected</span></span></button>
+      </div>
+      <div class="apps-selrow">
+        <div class="apps-picks" role="group" aria-label="Quick select">${appsSelBox('all', 'Select all')}${appsSelBox('installed', 'Select installed')}${appsSelBox('missing', 'Select not installed')}</div>
+        <span class="progress-text" id="apps-count" aria-live="polite"></span>
+        <span class="spacer"></span>
+        <div class="seg apps-viewseg" role="group" aria-label="Layout">${viewBtn('grid', 'layout-grid', 'Grid view')}${viewBtn('list', 'list', 'List view')}</div>
+      </div>
+    </div>
+    <div id="apps-box" class="apps-box ${S.appView === 'list' ? 'as-list' : ''}">${appsBodyHtml()}</div>
+    <div class="footnote">${icon('info')}<span>Store apps are removed for every user and from the setup for new accounts when Lagless runs as administrator, otherwise just for your account. Reinstalling downloads them from the Microsoft Store. Windows extras and optional features need administrator rights. Everything you change shows in Activity, and if a Windows update puts back an app you removed, Lagless tells you.</span></div>`;
+}
+
+// The parts around the grid that follow the selection: quick-select boxes, counts, buttons.
+function renderAppsChrome() {
+  if (S.cats.get(S.view)?.view !== 'apps') return;
+  const vis = appsVisible().filter((a) => !appLock(a));
+  const sets = {
+    all: vis,
+    installed: vis.filter((a) => appSt(a)?.installed === true),
+    missing: vis.filter((a) => appSt(a)?.installed === false && !a.noreinstall),
+  };
+  document.querySelectorAll('#view [data-sel]').forEach((box) => {
+    const list = sets[box.dataset.sel] ?? [];
+    const n = list.filter((a) => S.appSel.has(a.id)).length;
+    box.checked = list.length > 0 && n === list.length;
+    box.indeterminate = n > 0 && n < list.length;
+    box.disabled = !S.apps || !list.length || S.appsBusy;
+  });
+  const sel = appSelected();
+  const rm = sel.filter(appCanRemove).length, add = sel.filter(appCanInstall).length;
+  const c = $('#apps-count');
+  if (c) c.textContent = !S.apps ? 'Checking what’s installed…' : sel.length ? `${sel.length} selected` : 'Nothing selected';
+  const set = (id, n, label) => {
+    const b = document.getElementById(id);
+    if (!b) return;
+    b.disabled = !n || S.appsBusy || S.appsLoading;
+    b.querySelector('[data-l]').textContent = n ? `${label} (${n})` : label;
+  };
+  set('apps-uninstall', rm, 'Uninstall selected');
+  set('apps-install', add, 'Install selected');
+  const r = $('#view [data-act="apps-refresh"]');
+  if (r) r.disabled = S.appsBusy || S.appsLoading;
+}
+
+// Redraws the grid in place, keeping focus on the same card (or the search box).
+function renderApps({ animate = false } = {}) {
+  if (S.cats.get(S.view)?.view !== 'apps') return;
+  const box = $('#apps-box');
+  if (!box) return;
+  const a = document.activeElement;
+  const aid = a?.closest?.('[data-app]')?.dataset.app;
+  const inSearch = a?.id === 'apps-q';
+  box.className = `apps-box ${S.appView === 'list' ? 'as-list' : ''}`;
+  box.innerHTML = appsBodyHtml();
+  if (animate && !reduced()) {
+    box.querySelectorAll('.apps-grid').forEach((g) => [...g.children].forEach((el, j) => el.style.setProperty('--j', Math.min(j, 14))));
+    box.classList.remove('entering-sub'); void box.offsetWidth; box.classList.add('entering-sub');
+    setTimeout(() => box.classList.remove('entering-sub'), 900);
+  }
+  if (!inSearch && aid) focusAppCard(aid);
+  renderAppsChrome();
+}
+
+function focusAppCard(id) {
+  const card = document.querySelector(`.appc[data-app="${CSS.escape(id)}"]`);
+  const input = card?.querySelector('input');
+  if (input && !input.disabled) input.focus({ preventScroll: true });
+}
+
+function updateAppCard(id) {
+  const el = document.querySelector(`.appc[data-app="${CSS.escape(id)}"]`);
+  const a = appById(id);
+  if (!el || !a) return;
+  const had = el.contains(document.activeElement);
+  const tmp = document.createElement('div');
+  tmp.innerHTML = appCardHtml(a);
+  const fresh = tmp.firstElementChild;
+  el.className = fresh.className;
+  el.innerHTML = fresh.innerHTML;
+  if (had) el.querySelector('input:not(:disabled)')?.focus({ preventScroll: true });
+}
+
+async function loadApps({ force = false, quiet = false } = {}) {
+  if (S.apps && !force) return;
+  // A forced reload asked for mid-read (after an install or removal) runs once this read is done.
+  if (S.appsLoading) { if (force) S.appsReload = true; return; }
+  S.appsLoading = true;
+  renderAppsChrome();
+  try {
+    const st = await invoke('apps_status', { refresh: force });
+    S.apps = st;
+    if (!st.ok && !quiet) toast('warn', 'Could not read every app’s status', st.error || 'Some items show as unknown.');
+  } catch (e) {
+    if (!quiet) toast('err', 'Could not read installed apps', String(e));
+  }
+  S.appsLoading = false;
+  if (S.appsReload) { S.appsReload = false; return loadApps({ force: true, quiet: true }); }
+  // Drop picks that can't be acted on any more.
+  for (const id of [...S.appSel]) { const a = appById(id); if (!a || appLock(a)) S.appSel.delete(id); }
+  renderApps({ animate: !force });
+  renderBanners(); // the "Windows put back" banner needs the status
+}
+
+function filterApps(q) {
+  S.appQuery = q;
+  renderApps();
+}
+
+function toggleAppSel(id, on) {
+  const a = appById(id);
+  if (!a || appLock(a)) return;
+  on ? S.appSel.add(id) : S.appSel.delete(id);
+  document.querySelector(`.appc[data-app="${CSS.escape(id)}"]`)?.classList.toggle('is-sel', on);
+  renderAppsChrome();
+}
+
+function quickSelect(kind, on) {
+  const vis = appsVisible().filter((a) => !appLock(a));
+  const list = kind === 'installed' ? vis.filter((a) => appSt(a)?.installed === true)
+    : kind === 'missing' ? vis.filter((a) => appSt(a)?.installed === false && !a.noreinstall) : vis;
+  for (const a of list) on ? S.appSel.add(a.id) : S.appSel.delete(a.id);
+  renderApps();
+}
+
+// From Ctrl+K: open the page with the search filled in and point at the card.
+function openApp(id) {
+  const a = appById(id);
+  if (!a) return;
+  S.appQuery = a.name;
+  if (a.noreinstall) S.appsShowGone = true;
+  setView('apps');
+  const go = () => {
+    const card = document.querySelector(`.appc[data-app="${CSS.escape(id)}"]`);
+    if (!card) return false;
+    card.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
+    card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
+    const input = card.querySelector('input');
+    (input && !input.disabled ? input : $('#apps-q'))?.focus({ preventScroll: true });
+    return true;
+  };
+  if (!go()) loadApps().then(() => go() || $('#apps-q')?.focus({ preventScroll: true }));
+}
+
+const appsBack = () => {
+  if (!S.apps?.removed) return [];
+  const drift = new Set(driftNow());
+  return S.apps.removed.map(appById).filter((a) => a && appSt(a)?.installed === true && !(a.tweak && drift.has(a.tweak)));
+};
+
+function confirmListHtml(list, kind) {
+  return `<ul class="apps-confirm">${list.map((a) => {
+    const notes = [];
+    if (kind === 'uninstall' && a.warn) notes.push(`<span class="c-bad">${icon('triangle-alert')}${esc(a.warn)}</span>`);
+    if (kind === 'uninstall' && a.noreinstall) notes.push(`<span class="c-bad strong">${icon('flag')}Can’t reinstall: ${esc(a.gone)}</span>`);
+    if (kind === 'install' && a.kind === 'appx' && !a.store) notes.push(`<span class="c-note">Opens its Microsoft Store page to install.</span>`);
+    return `<li>${icon(a.icon)}<span><b>${esc(a.name)}</b>${notes.join('')}</span></li>`;
+  }).join('')}</ul>`;
+}
+
+async function appsRun(kind, ids = null) {
+  if (S.appsBusy) return;
+  const install = kind === 'install';
+  const picked = ids ? ids.map(appById).filter(Boolean) : appSelected();
+  const todo = picked.filter(install ? appCanInstall : appCanRemove);
+  // Retired apps that are still installed count as "already installed", not as "no longer offered".
+  const cant = install ? picked.filter((a) => a.noreinstall && appSt(a)?.installed !== true) : [];
+  const skipped = picked.length - todo.length - cant.length;
+  if (!todo.length) {
+    toast('info', install ? 'Nothing to install' : 'Nothing to uninstall', cant.length ? `Microsoft no longer offers ${cant.map((a) => a.name).join(', ')}.` : install ? 'Everything you picked is installed already.' : 'Nothing you picked is installed.');
+    return;
+  }
+  const restart = todo.some((a) => a.restart || a.kind === 'feature');
+  const bad = !install && todo.some((a) => a.warn || a.noreinstall);
+  const n = todo.length, what = plural(n, 'item');
+  let html = install
+    ? `<p>${n > 1 ? 'These are' : 'This is'} downloaded from Microsoft and installed${S.admin ? '' : ' for your account'}:</p>`
+    : `<p>${n > 1 ? 'These are' : 'This is'} removed ${S.admin ? 'for every user on this PC' : 'for your account'}:</p>`;
+  html += confirmListHtml(todo, kind);
+  if (cant.length) html += `<p class="c-bad strong">${icon('flag')}Skipped, Microsoft no longer offers ${cant.length > 1 ? 'them' : 'it'}: ${cant.map((a) => esc(a.name)).join(', ')}.</p>`;
+  if (restart) html += `<p>${icon('power')}Optional features and some extras finish after a restart.</p>`;
+  if (skipped > 0) html += `<p class="c-muted">${plural(skipped, 'other picked item')} ${skipped > 1 ? 'are' : 'is'} ${install ? 'already installed' : 'not installed'} and ${skipped > 1 ? 'are' : 'is'} left as ${skipped > 1 ? 'they are' : 'it is'}.</p>`;
+  const r = await dialog({
+    tone: install ? 'info' : bad ? 'danger' : 'warn',
+    title: install ? `Install ${what}?` : `Uninstall ${what}?`,
+    html,
+    ok: install ? `Install ${n}` : `Uninstall ${n}`,
+    danger: !install,
+  });
+  if (r !== 'ok') return;
+  if (!(await maybeRestorePoint())) return;
+  S.appsBusy = true;
+  renderAppsChrome();
+  const pt = n > 1 ? progressToast(install ? 'Installing…' : 'Uninstalling…', n) : null;
+  const results = [];
+  for (const [i, a] of todo.entries()) {
+    pt?.step(i, a.name);
+    S.appRun.set(a.id, kind);
+    updateAppCard(a.id);
+    let res;
+    try {
+      res = (await invoke(install ? 'apps_install' : 'apps_uninstall', { ids: [a.id] }))[0];
+    } catch (e) {
+      res = { id: a.id, name: a.name, ok: false, message: String(e), restart: false, store_opened: false };
+    }
+    S.appRun.delete(a.id);
+    S.appLast[a.id] = res;
+    const st = appSt(a);
+    if (res.ok && !res.store_opened && st) { st.installed = install; st.pending = !!res.restart; }
+    if (res.ok) S.appSel.delete(a.id);
+    if (S.apps?.removed) {
+      if (res.ok && !install) { if (!S.apps.removed.includes(a.id)) S.apps.removed.push(a.id); }
+      else if (res.ok) S.apps.removed = S.apps.removed.filter((x) => x !== a.id);
+    }
+    updateAppCard(a.id);
+    renderAppsChrome();
+    results.push(res);
+  }
+  pt?.step(n);
+  pt?.close();
+  S.appsBusy = false;
+
+  const failed = results.filter((x) => !x.ok), store = results.filter((x) => x.ok && x.store_opened);
+  const done = results.length - failed.length - store.length;
+  const lines = [...failed.map((x) => `✕ ${x.name}: ${x.message}`), ...store.map((x) => `↗ ${x.name}: opened in the Microsoft Store`)];
+  const verb = install ? 'Installed' : 'Uninstalled';
+  toast(failed.length ? (done || store.length ? 'warn' : 'err') : 'ok', `${verb} ${done} of ${results.length}`, lines.join('\n'));
+  if (results.some((x) => x.ok && x.restart)) { S.reboot = true; S.rebootDismissed = false; }
+  renderBanners();
+  // Read the real state back (and the linked tweaks: OneDrive, Windows Sandbox).
+  const linked = todo.flatMap((a) => [a.tweak, a.enable_tweak]).filter((id) => id && S.tweaks.has(id));
+  if (linked.length) {
+    try { Object.assign(S.status, await invoke('get_status', { scripts: true, ids: linked })); S.applied = new Set(await invoke('applied_by_app')); } catch {}
+    updateCounts();
+  }
+  await loadApps({ force: true, quiet: true });
+  if (S.view === 'activity') loadHistory();
+}
+
+async function keepAppsBack() {
+  const ids = appsBack().map((a) => a.id);
+  try { await invoke('apps_forget', { ids }); } catch {}
+  if (S.apps?.removed) S.apps.removed = S.apps.removed.filter((x) => !ids.includes(x));
+  renderBanners();
+  $('#main').focus({ preventScroll: true });
+}
+
 // ---------------------------------------------------------------- drivers
 // Windows can't report the newest version for every device, so age is the signal:
 // graphics drivers older than ~3 months, everything else older than a year, get flagged.
@@ -1755,14 +2141,14 @@ function whenLabel(sec) {
 // `todo` is newest first, the reverse of the order the tweaks were applied.
 function undoPlan(from, to) {
   const latest = new Map(); // tweak id -> session index of its newest successful apply/revert
-  const todo = [], later = [], fixed = [], games = [];
+  const todo = [], later = [], fixed = [], games = [], apps = [];
   S.hist.forEach((g, gi) => {
     const mine = gi >= from && gi <= to;
     for (const e of g.entries) {
       const t = tw(e.id);
       if (!t || !isToggle(t)) {
         // Per-game switches live on the Games page; actions and cleaners can't be undone.
-        const into = e.id.startsWith('game:') ? games : fixed;
+        const into = e.id.startsWith('game:') ? games : e.id.startsWith('app:') ? apps : fixed;
         if (mine && e.ok && e.op !== 'revert' && !into.includes(e.name)) into.push(e.name);
         continue;
       }
@@ -1776,7 +2162,7 @@ function undoPlan(from, to) {
       }
     }
   });
-  return { todo, later: later.filter((id) => !todo.includes(id)), fixed, games };
+  return { todo, later: later.filter((id) => !todo.includes(id)), fixed, games, apps };
 }
 
 function historyHtml() {
@@ -1829,7 +2215,7 @@ async function loadHistory() {
 // Undo one session (from === to) or a session and everything after it (from = 0).
 async function undoSessions(from, to) {
   if (S.undoBusy || !S.hist[to]) return;
-  const { todo, later, fixed, games } = undoPlan(from, to);
+  const { todo, later, fixed, games, apps } = undoPlan(from, to);
   const when = whenLabel(S.hist[to].start);
   if (!todo.length) { toast('ok', 'Nothing to undo', 'None of these changes are still on.'); return; }
   const few = (names) => names.length > 3 ? `${names.slice(0, 3).map(esc).join(', ')} and ${names.length - 3} more` : names.map(esc).join(', ');
@@ -1837,6 +2223,7 @@ async function undoSessions(from, to) {
   if (later.length) notes.push(`${later.length} tweak${later.length > 1 ? 's were' : ' was'} already turned off or changed again later (${few(later.map((id) => tw(id).name))}).`);
   if (fixed.length) notes.push(`${fixed.length} one-off action${fixed.length > 1 ? 's' : ''} can't be undone here (${few(fixed)}).`);
   if (games.length) notes.push(`Game switches stay as they are; turn them off on the Games page (${few(games)}).`);
+  if (apps.length) notes.push(`Apps stay as they are; reinstall or remove them on the Software & Apps page (${few(apps)}).`);
   const r = await dialog({
     title: from === to ? `Undo the session from ${when}?` : `Undo everything since ${when}?`,
     html: `<p>${todo.length} tweak${todo.length > 1 ? 's' : ''} will be turned off and their original values restored, newest first.</p>${listHtml(todo)}${notes.length ? `<p style="color:var(--muted)">Left as is: ${notes.join(' ')}</p>` : ''}`,
@@ -2073,7 +2460,15 @@ function palEntries() {
   const themes = THEMES.map((t) => ({ key: `theme:${t.id}`, name: `Theme: ${t.name}`, sub: t.id === cur ? 'Current theme' : 'Change the look', icon: 'palette', keys: 'theme themes color colour look style', run: () => applyTheme(t.id) }));
   const cats = S.catalog.categories.map((c) => ({ key: `cat:${c.id}`, name: c.name, sub: S.catGroup.get(c.id) ?? 'Category', icon: c.icon, keys: '', run: () => setView(c.id) }));
   const games = (S.games ?? []).map((g) => ({ key: `game:${g.id}`, name: g.name, sub: `Game · ${GAME_SRC[g.source] ?? 'Added'}`, icon: 'swords', keys: 'game games', run: () => openGame(g.id) }));
-  return { pages, acts, themes, cats, games };
+  const apps = S.appList.filter((a) => !(a.hide_absent && appSt(a)?.available === false)).map(appEntry);
+  return { pages, acts, themes, cats, games, apps };
+}
+function appEntry(a) {
+  const sec = APP_SECTIONS.find(([, , , test]) => test(a))?.[1] ?? 'Software & Apps';
+  const s = appSt(a), st = s?.installed;
+  const tag = s?.available === false ? ' · Not on this PC' : st === true ? ' · Installed' : st === false ? ' · Not installed' : '';
+  return { key: `app:${a.id}`, name: a.name, sub: `${sec}${tag}`, icon: a.icon, a,
+    keys: `${appWords(a)} app apps software uninstall remove install reinstall debloat`, run: () => openApp(a.id) };
 }
 function tweakEntry(t) {
   return { key: `tweak:${t.id}`, name: t.name, sub: S.cats.get(t.cat)?.name ?? '', icon: S.cats.get(t.cat)?.icon, t, run: () => { S.filter = 'all'; setView(t.cat, { focusRow: t.id }); } };
@@ -2144,21 +2539,30 @@ function renderPalette(q) {
     return s;
   };
   const pick = (list, fn, max) => list.map((e) => ({ e, s: fn(e) })).filter((x) => x.s).sort((a, b) => b.s - a.s).slice(0, max).map((x) => x.e);
-  const { pages, acts, themes, cats, games } = palEntries();
+  const { pages, acts, themes, cats, games, apps } = palEntries();
+  // The older "Remove ..." tweaks are reached through their app entry on Software & Apps.
+  const appOfTweak = (id) => S.appList.find((a) => a.tweak === id);
   const groups = [];
   if (!terms.length) {
     // Recent first; the same entries are left out of the groups below so nothing shows twice.
-    const all = new Map([...pages, ...acts, ...themes, ...cats, ...games].map((e) => [e.key, e]));
-    const recent = readRecent().map((k) => all.get(k) ?? (k.startsWith('tweak:') && S.tweaks.has(k.slice(6)) ? tweakEntry(S.tweaks.get(k.slice(6))) : null)).filter(Boolean);
+    const all = new Map([...pages, ...acts, ...themes, ...cats, ...games, ...apps].map((e) => [e.key, e]));
+    const recentOf = (k) => {
+      if (all.has(k)) return all.get(k);
+      if (!k.startsWith('tweak:') || !S.tweaks.has(k.slice(6))) return null;
+      const viaApp = appOfTweak(k.slice(6));
+      return viaApp ? all.get(`app:${viaApp.id}`) : tweakEntry(S.tweaks.get(k.slice(6)));
+    };
+    const recent = [...new Map(readRecent().map(recentOf).filter(Boolean).map((e) => [e.key, e])).values()];
     const seen = new Set(recent.map((e) => e.key)), fresh = (l) => l.filter((e) => !seen.has(e.key));
     groups.push(['Recent', recent], ['Pages', fresh(pages)], ['Actions', fresh(acts)], ['Categories', fresh(cats)]);
   } else {
     const tweaks = [];
-    for (const t of S.tweaks.values()) { const s = score(t); if (s) tweaks.push({ t, s }); }
+    for (const t of S.tweaks.values()) { if (appOfTweak(t.id)) continue; const s = score(t); if (s) tweaks.push({ t, s }); }
     tweaks.sort((a, b) => b.s - a.s);
     groups.push(['Pages', pick(pages, match, 4)], ['Actions', pick([...acts, ...themes], match, 10)],
       ['Categories', pick(cats, (c) => terms.every((w) => c.name.toLowerCase().includes(w)) ? 1 : 0, 8)],
       ['Games', pick(games, match, 8)],
+      ['Apps & features', pick(apps, match, 8)],
       ['Tweaks', tweaks.slice(0, 40).map((x) => tweakEntry(x.t))]);
   }
   const shown = groups.filter(([, l]) => l.length);
@@ -2174,7 +2578,8 @@ function renderPalette(q) {
   const opt = (e) => {
     const n = i++;
     const st = e.t ? S.status[e.t.id] : null;
-    const tail = !e.t ? icon('chevron-right', 'i-sm') : st === 'applied' ? '<span class="badge safe">On</span>' : !fits(e.t) ? '<span class="badge">Not for this PC</span>' : e.t.kind === 'action' ? '<span class="badge">Action</span>' : '';
+    const ast = e.a ? appSt(e.a)?.installed : undefined;
+    const tail = e.a ? (ast === true ? '<span class="badge safe">Installed</span>' : icon('chevron-right', 'i-sm')) : !e.t ? icon('chevron-right', 'i-sm') : st === 'applied' ? '<span class="badge safe">On</span>' : !fits(e.t) ? '<span class="badge">Not for this PC</span>' : e.t.kind === 'action' ? '<span class="badge">Action</span>' : '';
     return `<div role="option" id="pal-o${n}" data-i="${n}" aria-selected="${n === 0}">${icon(e.icon)}<div class="pr-main"><div class="pr-name">${palHl(e.name, terms)}</div><div class="pr-cat">${esc(e.sub)}</div></div>${tail}</div>`;
   };
   // Headers label a role="group"; they are not options, so arrow keys never land on them.
@@ -2249,6 +2654,27 @@ document.addEventListener('click', async (e) => {
     case 'game-remove': return removeGame(el.closest('[data-gid]').dataset.gid);
     case 'game-add': return addGame();
     case 'games-refresh': return loadGames({ force: true });
+    case 'apps-refresh': return loadApps({ force: true });
+    case 'apps-uninstall': return appsRun('uninstall');
+    case 'apps-install': return appsRun('install');
+    case 'apps-view':
+      S.appView = el.dataset.v === 'list' ? 'list' : 'grid';
+      try { localStorage.setItem(APPS_VIEW_KEY, S.appView); } catch {}
+      document.querySelectorAll('#view [data-act="apps-view"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === S.appView)));
+      return renderApps();
+    case 'apps-gone':
+      S.appsShowGone = !S.appsShowGone;
+      renderApps();
+      return $('#view [data-act="apps-gone"]')?.focus({ preventScroll: true });
+    case 'appsback-list': {
+      const open = el.getAttribute('aria-expanded') !== 'true';
+      el.setAttribute('aria-expanded', String(open));
+      el.textContent = open ? 'Hide list' : 'Show which';
+      $('#appsback-list').hidden = !open;
+      return;
+    }
+    case 'appsback-keep': return keepAppsBack();
+    case 'appsback-remove': return appsRun('uninstall', appsBack().map((a) => a.id));
     case 'quick': {
       el.disabled = true;
       await runOp(id, 'run');
@@ -2301,7 +2727,15 @@ document.addEventListener('click', async (e) => {
 });
 
 $('#open-search').addEventListener('click', openPalette);
-$('#view').addEventListener('input', (e) => { if (e.target.id === 'game-q') filterGames(e.target.value); });
+$('#view').addEventListener('input', (e) => {
+  if (e.target.id === 'game-q') filterGames(e.target.value);
+  else if (e.target.id === 'apps-q') filterApps(e.target.value);
+});
+$('#view').addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.classList?.contains('appc-check')) toggleAppSel(t.closest('[data-app]').dataset.app, t.checked);
+  else if (t.dataset?.sel) quickSelect(t.dataset.sel, t.checked);
+});
 $('#palette').addEventListener('click', (e) => {
   if (e.target.closest('[data-close]')) return closePalette();
   const o = e.target.closest('[role="option"][data-i]');
@@ -2324,6 +2758,12 @@ window.addEventListener('hashchange', () => {
   if (S.catalog && id && id !== S.view) setView(id);
 });
 window.addEventListener('resize', () => requestAnimationFrame(moveIndicator));
+// The Software & Apps action bar sticks just below the banners, which also grow when a list opens.
+function syncBannersH() {
+  document.documentElement.style.setProperty('--banners-h', `${$('#banners').offsetHeight}px`);
+}
+if (window.ResizeObserver) new ResizeObserver(syncBannersH).observe($('#banners'));
+else window.addEventListener('resize', () => requestAnimationFrame(syncBannersH));
 document.addEventListener('keydown', (e) => {
   if (document.body.classList.contains('locked')) return; // sign-in screen is up
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
@@ -2410,6 +2850,8 @@ async function boot() {
     S.tweaks.set(t.id, t);
     for (const c of [t.cat, ...t.also]) S.byCat.get(c)?.push(t);
   }
+  S.appList = b.catalog.apps ?? [];
+  S.appById = new Map(S.appList.map((a) => [a.id, a]));
   $('#version').textContent = `${S.tweaks.size} tweaks · v${S.version}`;
   renderNav();
   renderBanners();
@@ -2418,6 +2860,7 @@ async function boot() {
   refreshStatus();
   setTimeout(() => checkUpdate(), 3000); // quiet, at most once a day
   setTimeout(() => loadGames({ quiet: true }), 1500); // fast (no PowerShell); fills the sidebar count and Ctrl+K
+  setTimeout(() => loadApps({ quiet: true }), 2500); // one PowerShell read; shows the banner if Windows put back a removed app
   await gate.start();
 }
 

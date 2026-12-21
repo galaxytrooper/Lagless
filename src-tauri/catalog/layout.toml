@@ -23,7 +23,7 @@ categories = ["network", "netreset"]
 [[group]]
 id = "debloat"
 name = "Debloat & Privacy"
-categories = ["ctt", "apps", "services", "telemetry", "security"]
+categories = ["apps", "ctt", "services", "telemetry", "security"]
 
 [[group]]
 id = "system"
@@ -143,9 +143,10 @@ blurb = "Chris Titus Tech WinUtil-style essential and advanced tweaks, built in.
 
 [[category]]
 id = "apps"
-name = "Remove Microsoft Apps"
+name = "Software & Apps"
 icon = "store"
-blurb = "Uninstall preinstalled Microsoft Store apps for every user. Reinstall any of them from the Store."
+blurb = "Pick Windows apps, extras and optional features, then uninstall or reinstall them in one go."
+view = "apps"
 
 [[category]]
 id = "services"
