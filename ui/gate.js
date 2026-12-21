@@ -10,9 +10,29 @@ export function createGate({ invoke, icon, onUnlock }) {
   const repoUrl = () => `https://github.com/${repo}`;
   const open = (url) => invoke('open_target', { target: url }).catch(() => window.open(url, '_blank'));
 
-  const ghButton = (act, label, extra = '') => `<button class="gh-btn" data-gate="${act}" ${extra}>${icon('github-mark')}<span>${label}</span></button>`;
+  const ghButton = (act, label, ic = 'github-mark') => `<button class="gh-btn" data-gate="${act}">${icon(ic)}<span>${label}</span></button>`;
+  // Blue link straight to the repo, for people who haven't starred it yet.
+  const starLink = () => `<button class="gate-star" data-gate="star">${icon('star')}<span>Haven’t starred it yet? <span class="u">Star the repo</span></span></button>`;
   const head = (title, sub) => `<div class="gate-logo"><img src="favicon.png" alt="" width="52" height="52"></div>
     <h1 class="gate-title">${title}</h1>${sub ? `<p class="gate-sub">${sub}</p>` : ''}`;
+  // gate.js has no reduced() import; read the in-app Reduce motion class directly.
+  const calm = () => document.documentElement.classList.contains('calm');
+  // Gold star for a successful check. With motion on it springs in and throws a ring of
+  // sparkles; each spark gets its own angle/distance/delay so the burst isn't a perfect circle.
+  const cheer = () => {
+    let burst = '';
+    if (!calm()) {
+      const n = 14;
+      for (let i = 0; i < n; i++) {
+        const a = Math.round(i * 360 / n + (Math.random() * 16 - 8));
+        const d = Math.round(44 + Math.random() * 30);
+        const t = Math.round(Math.random() * 90);
+        burst += `<span class="gate-spark s${i % 3}" style="--a:${a}deg;--d:${d}px;--t:${t}ms"></span>`;
+      }
+      burst = `<span class="gate-burst"><span class="gate-shock"></span>${burst}</span>`;
+    }
+    return `<div class="gate-cheer${calm() ? '' : ' play'}" aria-hidden="true"><span class="gate-glow"></span>${burst}${icon('star')}</div>`;
+  };
   const who = () => user?.login ? `<div class="gate-user">${user.avatar ? `<img src="${esc(user.avatar)}" alt="" width="28" height="28">` : ''}<span>Signed in as <strong>@${esc(user.login)}</strong></span>
       <button class="gate-link" data-gate="signout">Use another account</button></div>` : '';
 
@@ -23,6 +43,7 @@ export function createGate({ invoke, icon, onUnlock }) {
     } else if (state === 'signedout') {
       h = `${head('Star Lagless to get access', 'Sign in with GitHub and give the repo a star. That’s it, it’s free.')}
         <div class="gate-actions">${ghButton('start', 'Continue with GitHub')}</div>
+        ${starLink()}
         <p class="gate-fine">Lagless only sees your public GitHub profile. It can’t post, star or change anything for you.</p>`;
     } else if (state === 'code') {
       h = `${head('Approve on GitHub', 'We opened GitHub in your browser. Paste this code there and press Authorize.')}
@@ -35,11 +56,11 @@ export function createGate({ invoke, icon, onUnlock }) {
       h = `${head('One last step', `Star <strong>${esc(repo)}</strong> on GitHub, then come back here.`)}
         ${who()}
         <div class="gate-actions two">
-          ${ghButton('star', 'Star on GitHub')}
+          ${ghButton('star', 'Star on GitHub', 'star')}
           <button class="gh-btn ghost" data-gate="recheck">${icon('refresh-cw')}<span>I starred it, check again</span></button>
         </div>`;
     } else if (state === 'ok') {
-      h = `${head(`Welcome${user?.login ? `, ${esc(user.login)}` : ''}`, 'Thanks for the star. Unlocking Lagless…')}<div class="gate-wait done">${icon('check')}</div>`;
+      h = `${head(`Welcome${user?.login ? `, ${esc(user.login)}` : ''}`, 'Thanks for the star. Unlocking Lagless…')}${cheer()}`;
     } else {
       h = `${head('Can’t reach GitHub', esc(extra.message || 'Check your internet connection and try again.'))}
         <div class="gate-actions">${ghButton('retry', 'Try again')}</div>`;
@@ -47,6 +68,9 @@ export function createGate({ invoke, icon, onUnlock }) {
     sheet.innerHTML = h;
     sheet.classList.remove('swap'); void sheet.offsetWidth; sheet.classList.add('swap');
     sheet.querySelector('.gh-btn, .gate-icon')?.focus({ preventScroll: true });
+    // Sparks are done after ~1.2s; drop them so nothing lingers in the DOM.
+    const burst = sheet.querySelector('.gate-burst');
+    if (burst) setTimeout(() => burst.remove(), 1300);
   }
 
   // While locked, the app behind the sheet can't be reached by mouse or keyboard.
@@ -65,7 +89,8 @@ export function createGate({ invoke, icon, onUnlock }) {
     if (r.login) user = { login: r.login, avatar: r.avatar, name: r.name };
     if (r.state === 'ok') {
       render('ok');
-      setTimeout(() => { hide(); onUnlock(user, r); }, 900);
+      // Hold a little longer when the star burst plays so it can actually be seen.
+      setTimeout(() => { hide(); onUnlock(user, r); }, calm() ? 900 : 1400);
     } else if (r.state === 'nostar') render('nostar');
     else if (r.state === 'signedout') { user = null; render('signedout'); }
     else render('error', { message: r.error ? `Couldn’t reach GitHub (${r.error}).` : '' });

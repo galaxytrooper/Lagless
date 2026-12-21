@@ -170,10 +170,17 @@ kbd {
   position: absolute; left: 8px; right: 8px; top: 0; height: 34px; border-radius: var(--r-sm);
   background: linear-gradient(90deg, rgb(var(--acc-rgb) / 0.16), rgb(var(--acc-rgb) / 0.04) 70%);
   box-shadow: 0 0 0 1px rgb(var(--acc-rgb) / 0.18) inset;
-  transition: transform 380ms var(--spring), height 200ms var(--ease), opacity 200ms;
   pointer-events: none; opacity: 0;
 }
-.nav-indicator::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+.nav-indicator::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 10px var(--accent); transform-origin: left center; }
+/* Liquid nav highlight. Movement is driven from moveIndicator() via WAAPI keyframes, so no CSS
+   transition on transform/height here (a transition would outrank the script animation in the cascade).
+   .arrive replays a short glow pulse on the accent bar; --arrive delays it until the pill settles. */
+.nav-indicator.arrive::before { animation: nav-arrive 520ms var(--ease) var(--arrive, 0ms); }
+@keyframes nav-arrive {
+  0%, 100% { transform: none; box-shadow: 0 0 10px var(--accent); }
+  35% { transform: scaleX(1.5); box-shadow: 0 0 18px 2px var(--accent), 0 0 4px var(--accent); }
+}
 .nav-group { margin-top: 12px; position: relative; }
 .nav-group-title { font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); padding: 0 10px 4px; }
 .nav-item {
@@ -574,20 +581,43 @@ kbd {
 .palette-panel {
   position: relative; margin: 12vh auto 0; width: min(640px, calc(100vw - 32px));
   background: rgba(18, 27, 45, 0.96); border: 1px solid var(--border-strong); border-radius: var(--r-lg);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); overflow: hidden; animation: pop 240ms var(--spring);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); overflow: hidden; animation: pal-in 200ms var(--ease);
 }
 .palette-input { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--border); }
 .palette-input .i { color: var(--muted); }
 .palette-input input { flex: 1; height: 54px; border: 0; background: transparent; outline: none; font-size: 15px; }
+/* The panel itself shows where typing goes; the global focus ring drew a clipped box here. */
+.palette-input input:focus-visible { box-shadow: none !important; }
 .palette-results { list-style: none; margin: 0; padding: 6px; max-height: 56vh; overflow-y: auto; }
-.palette-results li { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; transition: background-color 100ms; }
-.palette-results li[aria-selected="true"] { background: rgb(var(--acc-rgb) / 0.1); box-shadow: 0 0 0 1px rgb(var(--acc-rgb) / 0.2) inset; }
+.palette-results [role="option"] { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; transition: background-color 100ms; }
+.palette-results [role="option"][aria-selected="true"] { background: rgb(var(--acc-rgb) / 0.1); box-shadow: 0 0 0 1px rgb(var(--acc-rgb) / 0.2) inset; }
 .palette-results .pr-main { flex: 1; min-width: 0; }
 .palette-results .pr-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .palette-results .pr-cat { font-size: 12px; color: var(--faint); }
 .palette-results .i { color: var(--muted); }
-.palette-results li[aria-selected="true"] > .i:first-child { color: var(--accent); }
+.palette-results [role="option"][aria-selected="true"] > .i:first-child { color: var(--accent); }
 .palette-empty { padding: 28px; text-align: center; color: var(--muted); }
+
+/* Palette groups (Recent, Pages, Actions...): the header is a label, not an option, so it
+   gets no hover or selected look. Matched words take the accent colour instead of a
+   highlighter background; the faint underline keeps them visible on pale accents (Starfield). */
+.palette-results .pal-group + .pal-group { margin-top: 4px; }
+.pal-head { padding: 8px 10px 4px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--faint); cursor: default; user-select: none; }
+.palette-results mark { background: none; color: var(--accent); text-decoration: underline; text-decoration-color: rgb(var(--acc-rgb) / 0.45); text-underline-offset: 3px; }
+.palette-foot { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--border); font-size: 12px; color: var(--faint); }
+.palette-foot kbd { margin-right: 4px; }
+.palette-foot kbd + kbd { margin-left: -2px; }
+.palette-foot .sep { opacity: 0.6; }
+
+/* Palette open/close. Opens: panel scales up from 0.97 while fading in, backdrop fades.
+   Closes: quick fade (JS hides it after ~150ms). Clicks pass through while it fades.
+   Reduce motion: the global .calm rule shortens these and JS skips the close fade. */
+.palette.closing { pointer-events: none; }
+.palette.closing .palette-panel { animation: pal-out 130ms ease-in forwards; }
+.palette.closing .palette-backdrop { animation: pal-fade-out 140ms ease-in forwards; }
+@keyframes pal-in { from { opacity: 0; transform: scale(0.97); } }
+@keyframes pal-out { to { opacity: 0; transform: scale(0.985); } }
+@keyframes pal-fade-out { to { opacity: 0; } }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1240px) { .grid-4, .levels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -702,7 +732,7 @@ kbd {
 .dialog::backdrop, .palette-backdrop { background: rgba(14, 17, 22, 0.45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .dialog-icon { background: linear-gradient(145deg, rgba(110, 118, 134, 0.35), rgba(40, 45, 54, 0.5)); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1) inset; }
 .dialog-icon.info { color: var(--accent-2); }
-.palette-results li[aria-selected="true"] { background: rgb(var(--acc-rgb) / 0.14); box-shadow: 0 0 0 1px rgb(var(--acc-rgb) / 0.35) inset; }
+.palette-results [role="option"][aria-selected="true"] { background: rgb(var(--acc-rgb) / 0.14); box-shadow: 0 0 0 1px rgb(var(--acc-rgb) / 0.35) inset; }
 .callout { background: rgba(255, 138, 31, 0.1); color: #ffd2a8; border: 1px solid rgba(255, 138, 31, 0.35); }
 .callout .i { color: var(--warn); }
 .callout.calm { background: rgb(var(--acc-rgb) / 0.1); color: color-mix(in srgb, var(--accent-2) 40%, white); border-color: rgb(var(--acc-rgb) / 0.35); }
@@ -731,10 +761,59 @@ kbd {
   70% { transform: rotate(640deg) scale(1.06); filter: brightness(1.25) saturate(1.2) drop-shadow(0 0 40px rgb(var(--acc-rgb) / 0.45)); }
   100% { transform: rotate(708deg) scale(1); }
 }
+
+/* Boost moment: while an FPS Boost level applies, the ring fills in the level's tone.
+   .ring-boost lives inside #ring, so the ring's mask cuts it to the band and it tilts and
+   spins with it. --boost-p (0..1) steps once per tweak with no transition: animating a gradient
+   would repaint the masked, drop-shadowed ring (and every glass blur over it) on each frame. */
+@property --boost-p { syntax: '<number>'; inherits: false; initial-value: 0; }
+.ring-boost {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  /* gloss to match the ring, then the arc (faint tail to bright head); the unfilled band dims.
+     "from 12deg" undoes the ring's -12deg tilt so the fill starts at the top. */
+  background:
+    radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.35), transparent 32%),
+    conic-gradient(from 12deg, color-mix(in srgb, var(--tone) 35%, transparent) 0turn, var(--tone) calc(var(--boost-p) * 1turn), rgb(0 0 0 / 0.4) calc(var(--boost-p) * 1turn));
+  animation: ring-boost-in 400ms var(--ease) backwards;
+}
+/* Success flash: a bright band that fades in and out once (opacity only) */
+.ring-boost::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle, transparent 40%, color-mix(in srgb, var(--tone) 55%, white) 55%, transparent 71%);
+}
+.ring-boost.flash::after { animation: ring-boost-flash 700ms var(--ease); }
+.ring-boost.out { animation: ring-boost-out 600ms var(--ease) forwards; }
+@keyframes ring-boost-in { from { opacity: 0; } }
+@keyframes ring-boost-flash { 30% { opacity: 0.9; } }
+@keyframes ring-boost-out { to { opacity: 0; } }
+
+/* Title-bar pill: a reached level shows a check in its tone. Right after a boost lands
+   (.won, ~1.4s) the check draws itself, the label slides in and the pill glows once. */
+/* pointer-events: none lets a press on the check land on the pill, which is the drag region
+   (Tauri only drags when the pressed element itself has data-tauri-drag-region) */
+.tb-pill .ck { width: 12px; height: 12px; color: var(--tone); filter: drop-shadow(0 0 4px var(--tone)); pointer-events: none; }
+.tb-pill .ck path { stroke-width: 3; stroke-dasharray: 24; }
+.tb-pill .t { display: inline-block; }
+.tb-pill.won { animation: pill-won 900ms var(--ease); }
+.tb-pill.won .ck path { animation: ck-draw 520ms var(--ease) 140ms backwards; }
+.tb-pill.won .t { animation: pill-text 360ms var(--ease) backwards; }
+/* Reduce motion: the global calm rule keeps animation-delay, and ck-draw's backwards fill would
+   hide the check for 140ms. Show the end state right away. */
+:root.calm .tb-pill.won, :root.calm .tb-pill.won * { animation: none !important; }
+/* negative offset draws from the path's end: short arm first, like a hand-drawn tick */
+@keyframes ck-draw { from { stroke-dashoffset: -24; } }
+@keyframes pill-text { from { opacity: 0; transform: translateY(4px); } }
+@keyframes pill-won {
+  0% { transform: scale(0.94); }
+  30% { transform: scale(1.05); border-color: var(--tone); box-shadow: 0 0 16px color-mix(in srgb, var(--tone) 55%, transparent), inset 0 0 8px color-mix(in srgb, var(--tone) 25%, transparent); }
+}
+
 .stars { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 900ms; }
 :root[data-theme="starfield"] body { background: radial-gradient(ellipse at 60% 30%, #0b0f18 0%, #030407 60%, #000 100%) fixed; }
 :root[data-theme="starfield"] .stars { opacity: 1; }
 :root[data-theme="starfield"] .ring { filter: drop-shadow(0 30px 60px rgba(0, 0, 0, 0.7)) saturate(0.4); }
+/* The ring's saturate(0.4) covers its children too; undo it so the boost fill keeps the level's tone */
+:root[data-theme="starfield"] .ring-boost { filter: saturate(2.5); }
 :root[data-theme="starfield"] .btn-primary { color: #0b0f18; }
 
 /* Title bar buttons + theme popover */
@@ -800,36 +879,55 @@ kbd {
 .hw-meta { min-width: 0; }
 .hw-title { font-weight: 650; font-size: 14px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hw3d { height: 104px; display: grid; place-items: center; perspective: 700px; }
-.hw-obj { position: relative; transform-style: preserve-3d; transition: transform 700ms var(--spring); }
+/* Each part sets its resting pose in --hw-pose; the pointer tilt (hw.js) is composed in front of it,
+   in screen space, so the base pose is kept. No CSS transition: JS springs the values every frame. */
+.hw-obj { position: relative; transform-style: preserve-3d; transform: translateZ(var(--tilt-z, 0px)) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg)) var(--hw-pose, rotate(0deg)); }
 .hw-obj .face { position: relative; display: block; filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.45)); }
 .hw-obj .edge { position: absolute; inset: 0; transform: translateZ(var(--z)); border-radius: 8px; }
 /* GPU: a card tilted towards you, fans spinning */
-.hw-gpu .hw-obj { width: 176px; height: 76px; transform: rotateX(18deg) rotateY(-26deg) rotateZ(2deg); }
+.hw-gpu .hw-obj { width: 176px; height: 76px; --hw-pose: rotateX(18deg) rotateY(-26deg) rotateZ(2deg); }
 .hw-gpu .face { width: 176px; height: 76px; }
 .hw-gpu .edge { background: linear-gradient(180deg, #2a2f39, #0d0f13); border-radius: 7px; }
 .hw-gpu .fan { animation: fan-spin 1.8s linear infinite; }
 .hw-card:hover .hw-gpu .fan { animation-duration: 0.45s; }
 @keyframes fan-spin { to { transform: rotate(360deg); } }
-.hw-card:hover .hw-gpu .hw-obj { transform: rotateX(10deg) rotateY(-12deg); }
 /* CPU: chip lying flat */
-.hw-cpu .hw-obj { width: 84px; height: 84px; transform: rotateX(52deg) rotateZ(-32deg); }
+.hw-cpu .hw-obj { width: 84px; height: 84px; --hw-pose: rotateX(52deg) rotateZ(-32deg); }
 .hw-cpu .face { width: 84px; height: 84px; }
 .hw-cpu .edge { background: #0e3a2a; border-radius: 5px; }
 .hw-cpu[data-vendor="amd"] .edge { background: #164a2c; }
-.hw-card:hover .hw-cpu .hw-obj { transform: rotateX(40deg) rotateZ(-14deg) translateZ(10px); }
 /* Motherboard: board lying flat */
-.hw-board .hw-obj { width: 100px; height: 100px; transform: rotateX(55deg) rotateZ(-38deg); }
+.hw-board .hw-obj { width: 100px; height: 100px; --hw-pose: rotateX(55deg) rotateZ(-38deg); }
 .hw-board .face { width: 100px; height: 100px; }
 .hw-board .edge { background: #11151c; border-radius: 5px; }
-.hw-card:hover .hw-board .hw-obj { transform: rotateX(45deg) rotateZ(-20deg) translateZ(8px); }
 /* RAM: sticks standing in a row, one per installed module */
-.hw-ram .hw-obj { width: 120px; height: 70px; transform: rotateX(-10deg) rotateY(-58deg); }
+.hw-ram .hw-obj { width: 120px; height: 70px; --hw-pose: rotateX(-10deg) rotateY(-58deg); }
 .hw-stick { position: absolute; left: 0; top: 18px; width: 116px; height: 36px; transform-style: preserve-3d; transform: translateZ(calc(var(--i) * 26px)); --hw-a: var(--accent); --hw-b: #a855f7; --hw-c: #f97316; }
 .hw-stick .face { width: 116px; height: 36px; }
 .hw-stick .edge { background: #1b1f27; border-radius: 2px; }
-.hw-card:hover .hw-ram .hw-obj { transform: rotateX(-6deg) rotateY(-44deg); }
 .hw-card:hover .hw-stick { animation: stick-glow 1.6s ease-in-out infinite alternate; }
 @keyframes stick-glow { to { filter: brightness(1.25) saturate(1.3); } }
+
+/* ---------- Hardware pointer tilt + shine (driven by hw.js) ----------
+   Registered and non-inheriting, so a per-frame change restyles only .hw-obj, not its SVG subtree. */
+@property --tilt-x { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --tilt-y { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --tilt-z { syntax: "<length>"; inherits: false; initial-value: 0px; }
+/* Specular highlight: a fixed-size blob moved with transform (no repaint), clipped by the card.
+   hw.js adds the span on first hover and sets --sx/--sy plus opacity. */
+.hw-shine { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; opacity: 0; }
+.hw-shine::before {
+  content: ""; position: absolute; left: -130px; top: -130px; width: 260px; height: 260px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.2), rgb(var(--acc-rgb) / 0.07) 36%, transparent 68%);
+  transform: translate3d(var(--sx, 0px), var(--sy, 0px), 0); will-change: transform;
+}
+/* Reduce motion or touch: rest pose, no shine (wins over any inline values left behind). */
+:root.calm .hw-obj { --tilt-x: 0deg !important; --tilt-y: 0deg !important; --tilt-z: 0px !important; }
+:root.calm .hw-shine { display: none; }
+@media (hover: none) {
+  .hw-obj { --tilt-x: 0deg !important; --tilt-y: 0deg !important; --tilt-z: 0px !important; }
+  .hw-shine { display: none; }
+}
 
 /* FPS Boost: two modes */
 .levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -889,6 +987,16 @@ body.locked .app { filter: blur(14px) brightness(0.7); pointer-events: none; use
 .gh-btn:disabled { opacity: 0.6; }
 .gh-btn.ghost { background: rgba(255, 255, 255, 0.04); box-shadow: none; }
 .gh-btn.ghost .i { width: 17px; height: 17px; }
+.gate-star {
+  display: inline-flex; align-items: center; gap: 7px; margin-top: 16px; padding: 6px 10px; border: 0; border-radius: 8px;
+  background: none; color: #4493f8; font-size: 13.5px; font-weight: 600; transition: background-color 160ms, color 160ms;
+}
+.gate-star .i { width: 16px; height: 16px; flex: none; transition: transform 300ms var(--spring); }
+.gate-star .u { white-space: nowrap; text-decoration: underline; text-decoration-color: rgba(68, 147, 248, 0.4); text-underline-offset: 3px; }
+.gate-star:hover { background: rgba(68, 147, 248, 0.1); color: #6cb0ff; }
+.gate-star:hover .u { text-decoration-color: currentColor; }
+.gate-star:hover .i { transform: rotate(-12deg) scale(1.12); }
+.gate-star:focus-visible { outline: 2px solid #4493f8; outline-offset: 2px; }
 .gate-fine { margin: 18px auto 0; max-width: 46ch; color: #71717a; font-size: 12.5px; }
 .gate-label { display: block; text-align: left; margin: 28px 0 8px; color: #a1a1aa; font-size: 13px; }
 .gate-field { display: flex; align-items: center; height: 58px; padding: 0 8px 0 18px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.07); }
@@ -904,6 +1012,36 @@ body.locked .app { filter: blur(14px) brightness(0.7); pointer-events: none; use
 .gate-user img { border-radius: 50%; }
 .gate-user strong { color: #fff; }
 @media (max-width: 640px) { .gate-sheet { padding: 32px 22px; } .gate-actions.two { grid-template-columns: 1fr; } .gate-title { font-size: 28px; } }
+
+/* ---------- Star celebration (access granted, gate.js cheer()) ----------
+   Gold star springs in, a shock ring and ~14 sparks fly out. Transform/opacity only; each
+   spark reads its own --a (angle), --d (distance), --t (delay). The burst node is removed
+   after it plays. Under .calm the burst isn't rendered and the star just sits there. */
+.gate-cheer { position: relative; display: grid; place-items: center; width: 72px; height: 72px; margin: 20px auto 0; }
+.gate-cheer > .i { position: relative; width: 52px; height: 52px; color: #f5c518; filter: drop-shadow(0 4px 14px rgba(245, 197, 24, 0.45)); }
+.gate-cheer > .i path { fill: #f5c518; stroke: #ffd84d; stroke-width: 1.5; }
+.gate-glow { position: absolute; inset: -30px; border-radius: 50%; background: radial-gradient(circle, rgba(245, 197, 24, 0.3), transparent 62%); opacity: 0.7; pointer-events: none; }
+.gate-burst { position: absolute; inset: 0; pointer-events: none; }
+.gate-shock { position: absolute; inset: 6px; border-radius: 50%; border: 2px solid rgba(245, 197, 24, 0.6); opacity: 0; }
+.gate-spark { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #f5c518; opacity: 0; }
+.gate-spark.s1 { width: 3px; height: 11px; margin: -5.5px 0 0 -1.5px; border-radius: 2px; background: #ffe89a; }
+.gate-spark.s2 { width: 4px; height: 4px; margin: -2px 0 0 -2px; background: rgb(var(--acc-rgb)); }
+.gate-sheet.swap > .gate-cheer.play { animation: none; } /* the star has its own entrance */
+.gate-cheer.play > .i { animation: star-pop 680ms var(--spring) 140ms backwards; }
+.gate-cheer.play .gate-glow { animation: star-glow 1100ms var(--ease) 140ms backwards; }
+.gate-cheer.play .gate-shock { animation: star-shock 700ms var(--ease) 220ms; }
+.gate-cheer.play .gate-spark { animation: star-spark 900ms cubic-bezier(0.15, 0.7, 0.3, 1) calc(220ms + var(--t)) both; }
+@keyframes star-pop { from { opacity: 0; transform: scale(0.2) rotate(-50deg); } }
+@keyframes star-glow { from { opacity: 0; transform: scale(0.4); } 40% { opacity: 1; transform: scale(1.15); } }
+@keyframes star-shock { from { opacity: 1; transform: scale(0.5); } to { opacity: 0; transform: scale(2.1); } }
+@keyframes star-spark {
+  0% { opacity: 0; transform: rotate(var(--a)) translateY(-14px) scale(0.5); }
+  15%, 65% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(calc(var(--d) * -1)) scale(0.2); }
+}
+/* The global .calm rule shortens durations but not delays; skip the motion outright. */
+:root.calm .gate-burst { display: none; }
+:root.calm .gate-cheer, :root.calm .gate-cheer * { animation: none !important; }
 
 /* Brighter ring: a soft halo behind it */
 .ambient::before { content: ""; position: absolute; width: 760px; height: 760px; left: calc(50% - 140px); top: calc(18% - 80px); border-radius: 50%;

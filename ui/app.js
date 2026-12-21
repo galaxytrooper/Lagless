@@ -1,6 +1,6 @@
 import { ICONS } from './icons.js';
 import { gpuRender, cpuRender, boardRender, ramRender, gpuVendor, cpuVendor, shortCpu, shortGpu, shortBoard } from './hw.js';
-import { initTheme, applyTheme, themeMenuHtml, setCalm } from './themes.js';
+import { initTheme, applyTheme, themeMenuHtml, setCalm, THEMES, currentTheme } from './themes.js';
 import { createGate } from './gate.js';
 
 // ---------------------------------------------------------------- backend bridge
@@ -206,15 +206,62 @@ function renderNav() {
   requestAnimationFrame(moveIndicator);
 }
 
+// Liquid highlight: on a view change the leading edge races to the new item and the trailing edge
+// follows ~120ms later, so the pill stretches across both, then settles to the item's size.
+// Positions are in nav content space (scrolls with the list). First placement, resize, re-render
+// of the same view and Reduce motion all jump straight to the end state.
+let navAnim = null, navTo = '';
+function navEdges(ind) {
+  // Read the live (possibly mid-animation) edges so an interrupted move continues from where it is.
+  const cs = getComputedStyle(ind);
+  const y = cs.transform && cs.transform !== 'none' ? new DOMMatrixReadOnly(cs.transform).m42 : 0;
+  return [y, y + parseFloat(cs.height)];
+}
 function moveIndicator() {
   const ind = $('#nav-ind');
   const cur = document.querySelector(`.nav-item[data-nav="${S.view}"]`);
-  if (!ind || !cur) return;
+  if (!ind || !cur || !cur.offsetHeight) return; // hidden nav: wait for a later call
   const nav = $('#nav');
   const top = cur.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop;
+  const h = cur.offsetHeight, to = `${top}|${h}`;
+  const moved = ind.dataset.view && ind.dataset.view !== S.view;
+  if (!moved && navAnim && navTo === to) return; // same target already in flight (double click)
+  const from = moved && !reduced() ? navEdges(ind) : null;
+  navAnim?.cancel(); navAnim = null;
+  ind.dataset.view = S.view; navTo = to;
   ind.style.transform = `translateY(${top}px)`;
-  ind.style.height = `${cur.offsetHeight}px`;
+  ind.style.height = `${h}px`;
   ind.style.opacity = '1';
+  if (!from) return;
+  const [a0, b0] = from, a1 = top, b1 = top + h;
+  const dist = Math.abs(a1 - a0);
+  if (dist < 1 && Math.abs(b1 - b0) < 1) return;
+  const dir = a1 > a0 ? 1 : -1; // 1 = moving down: bottom edge leads
+  const lead = 170 + Math.min(110, dist * 0.3), lag = 120, trail = 280 + Math.min(140, dist * 0.35);
+  const total = lag + trail, over = Math.min(8, dist * 0.12);
+  const ease = (p) => 1 - Math.pow(1 - p, 3);
+  // Each edge eases out, with a small capped overshoot in the travel direction that dies out by p=1.
+  const edge = (t, delay, dur, x0, x1) => {
+    const p = Math.min(1, Math.max(0, (t - delay) / dur));
+    return x0 + (x1 - x0) * ease(p) + dir * over * Math.sin(Math.PI * p) * p * p;
+  };
+  // Sample both edge curves into linear keyframes (~60fps) so each edge keeps its own timing.
+  const n = Math.ceil(total / 16), frames = [];
+  for (let i = 0; i <= n; i++) {
+    const t = (total * i) / n;
+    let a = dir > 0 ? edge(t, lag, trail, a0, a1) : edge(t, 0, lead, a0, a1);
+    let b = dir > 0 ? edge(t, 0, lead, b0, b1) : edge(t, lag, trail, b0, b1);
+    if (b - a < 6) { if (dir > 0) a = b - 6; else b = a + 6; } // never pinch shut
+    frames.push({ transform: `translateY(${a.toFixed(2)}px)`, height: `${(b - a).toFixed(2)}px` });
+  }
+  const anim = ind.animate(frames, { duration: total, easing: 'linear' });
+  navAnim = anim;
+  anim.onfinish = () => { if (navAnim === anim) navAnim = null; };
+  // Glow pulse on the accent bar as the pill lands (restart the CSS animation).
+  ind.style.setProperty('--arrive', `${Math.round(total - 150)}ms`);
+  ind.classList.remove('arrive');
+  void ind.offsetWidth;
+  ind.classList.add('arrive');
 }
 
 function updateCounts() {
@@ -326,13 +373,23 @@ function renderBanners() {
   $('#admin-pill').innerHTML = `<div class="admin-pill ${S.admin ? 'ok' : ''}"><span class="dot"></span>${S.admin ? 'Administrator' : 'Standard user (limited)'}</div>`;
 }
 
+let pillWonUntil = 0; // set by celebratePill(): the check draws itself once, right after a boost lands
+// While a level applies, every tweak refreshes the counts. Holding the pill keeps it from flipping to
+// the new level early and then replaying as .won; it changes once, in releasePill().
+let pillHold = false;
 function renderTitleStatus() {
   const box = $('#tb-status');
-  if (!box || !S.catalog) return;
+  if (!box || !S.catalog || pillHold) return;
   const { reached } = levelStats();
   const lv = LV()[reached - 1];
-  box.innerHTML = `<span class="tb-pill lvl ${lv ? `tone-${lv.tone}` : ''}" data-tauri-drag-region><span class="dot" data-tauri-drag-region></span>${lv ? `Boost · ${esc(lv.name)}` : 'Not boosted'}</span>`;
+  const won = !!lv && performance.now() < pillWonUntil;
+  // Counts refresh this often; rebuilding only on change keeps the "won" animation from restarting.
+  const key = `${reached}|${won}`;
+  if (box.firstElementChild?.dataset.k === key) return;
+  box.innerHTML = `<span class="tb-pill lvl ${lv ? `tone-${lv.tone}` : ''} ${won ? 'won' : ''}" data-k="${key}" data-tauri-drag-region>${lv ? icon('check', 'ck') : '<span class="dot" data-tauri-drag-region></span>'}<span class="t" data-tauri-drag-region>${lv ? `Boost · ${esc(lv.name)}` : 'Not boosted'}</span></span>`;
 }
+function celebratePill() { pillWonUntil = performance.now() + 1400; renderTitleStatus(); }
+function releasePill(won) { pillHold = false; if (won) celebratePill(); else renderTitleStatus(); }
 
 // ---------------------------------------------------------------- rows
 function badges(t) {
@@ -532,13 +589,15 @@ async function runAction(id) {
   return runOp(id, 'run');
 }
 
-async function batch(ids, kind, title) {
+async function batch(ids, kind, title, onStep) {
   const results = [];
   const pt = ids.length > 1 ? progressToast(`${title}…`, ids.length) : null;
   for (const [i, id] of ids.entries()) {
     pt?.step(i, tw(id).name);
+    onStep?.(i, ids.length);
     results.push([id, await runOp(id, kind, { quiet: true })]);
   }
+  onStep?.(ids.length, ids.length);
   pt?.close();
   const failed = results.filter(([, r]) => !r.ok);
   const warned = results.filter(([, r]) => r.ok && r.errors?.length);
@@ -625,7 +684,34 @@ async function applyLevel(n) {
     if (r !== 'ok') return;
     if (!(await maybeRestorePoint())) return;
   }
-  await batch(todo, 'apply', lv.name);
+  const fx = boostRing(lv.tone);
+  pillHold = true;
+  try { await batch(todo, 'apply', lv.name, fx.step); } catch (e) { fx.end(false); releasePill(false); throw e; }
+  const ok = levelStats().reached >= n;
+  if (ok) fx.end(true, () => releasePill(true));
+  else { fx.end(false); releasePill(false); }
+}
+
+// "Boost moment": while a level applies, the background ring fills up in the level's colour.
+// The overlay is a child of #ring, so it shares the ring's band mask, tilt and theme spin for free.
+// CSS-only: --boost-p steps once per tweak (one repaint each), nothing runs per frame.
+function boostRing(tone) {
+  const ring = $('#ring');
+  ring?.querySelector('.ring-boost')?.remove();
+  if (!ring || reduced()) return { step() {}, end(ok, onWin) { if (ok) onWin?.(); } };
+  const el = document.createElement('span');
+  el.className = `ring-boost tone-${tone}`;
+  ring.appendChild(el);
+  const fade = () => { el.classList.add('out'); setTimeout(() => el.remove(), 600); };
+  return {
+    step(done, total) { el.style.setProperty('--boost-p', String(total ? done / total : 1)); },
+    end(ok, onWin) {
+      if (!ok) return fade(); // failed or partial: no flash, just leave quietly
+      el.style.setProperty('--boost-p', '1');
+      // Let the arc close, then flash the ring and land the pill together.
+      setTimeout(() => { el.classList.add('flash'); onWin?.(); setTimeout(fade, 700); }, 450);
+    },
+  };
 }
 
 async function stepDown(n) {
@@ -1118,16 +1204,83 @@ async function loadHistory() {
 }
 
 // ---------------------------------------------------------------- palette
-let palSel = 0, palItems = [];
+let palSel = 0, palItems = [], palTimer = 0;
+const RECENT_KEY = 'lagless-recent';
+const PAGE_INFO = {
+  dashboard: ['Your PC at a glance', 'overview home dashboard system info pc'],
+  boost: ['Essential · Performance', 'fps boost level levels performance game gaming extreme'],
+  drivers: ['Check for updates', 'drivers driver update gpu chipset audio network'],
+  activity: ['What Lagless changed', 'activity history log changes'],
+};
+
+// These go through the same helpers as the app's own buttons, so their confirm dialogs still show.
+async function revertAll() {
+  const ids = (await invoke('applied_by_app')).filter((x) => S.tweaks.has(x));
+  if (!ids.length) { toast('ok', 'Nothing to revert', 'Lagless has not changed anything that is still active.'); return; }
+  return revertIds(ids, 'every Lagless change');
+}
+async function biosReboot() {
+  const r = await dialog({ title: 'Restart into BIOS setup?', html: '<p>Save your work first. Windows restarts in 5 seconds and opens your UEFI firmware settings.</p>', ok: 'Restart to BIOS', danger: true });
+  if (r !== 'ok') return;
+  try { await invoke('reboot', { firmware: true }); } catch (err) { toast('err', 'Could not restart into BIOS', String(err)); }
+}
+
+// Every non-tweak entry. `key` is what Recent stores, `keys` are extra words to match on.
+function palEntries() {
+  const pages = Object.entries(VIEW_META).map(([id, v]) => ({ key: `view:${id}`, name: v.name, sub: PAGE_INFO[id]?.[0] ?? 'Page', icon: v.icon, keys: PAGE_INFO[id]?.[1] ?? '', run: () => setView(id) }));
+  const acts = [
+    { key: 'act:revert-all', name: 'Revert every Lagless change', sub: 'Asks before undoing anything', icon: 'undo-2', keys: 'undo reset revert all original defaults', run: revertAll },
+    { key: 'act:restore-point', name: 'Create a restore point', sub: 'Windows System Restore snapshot', icon: 'history', keys: 'backup snapshot system restore point', run: createRestorePoint },
+    { key: 'act:bios-reboot', name: 'Restart into BIOS', sub: 'Opens your UEFI firmware settings', icon: 'power', keys: 'bios uefi firmware reboot restart setup', run: biosReboot },
+  ];
+  const cur = currentTheme();
+  const themes = THEMES.map((t) => ({ key: `theme:${t.id}`, name: `Theme: ${t.name}`, sub: t.id === cur ? 'Current theme' : 'Change the look', icon: 'palette', keys: 'theme themes color colour look style', run: () => applyTheme(t.id) }));
+  const cats = S.catalog.categories.map((c) => ({ key: `cat:${c.id}`, name: c.name, sub: S.catGroup.get(c.id) ?? 'Category', icon: c.icon, keys: '', run: () => setView(c.id) }));
+  return { pages, acts, themes, cats };
+}
+function tweakEntry(t) {
+  return { key: `tweak:${t.id}`, name: t.name, sub: S.cats.get(t.cat)?.name ?? '', icon: S.cats.get(t.cat)?.icon, t, run: () => { S.filter = 'all'; setView(t.cat, { focusRow: t.id }); } };
+}
+
+function readRecent() {
+  try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(v) ? v.filter((k) => typeof k === 'string').slice(0, 5) : []; } catch { return []; }
+}
+function pushRecent(key) {
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify([key, ...readRecent().filter((k) => k !== key)].slice(0, 5))); } catch {}
+}
+
+// Wraps matched search terms in <mark>. Each piece is escaped on its own, so names stay safe.
+function palHl(text, terms) {
+  const low = text.toLowerCase();
+  if (!terms.length || low.length !== text.length) return esc(text); // lowercasing changed offsets: skip
+  const hit = new Uint8Array(text.length);
+  for (const w of terms) for (let i = low.indexOf(w); i !== -1; i = low.indexOf(w, i + w.length)) hit.fill(1, i, i + w.length);
+  let out = '';
+  for (let i = 0, j; i < text.length; i = j) {
+    for (j = i; j < text.length && hit[j] === hit[i]; j++);
+    out += hit[i] ? `<mark>${esc(text.slice(i, j))}</mark>` : esc(text.slice(i, j));
+  }
+  return out;
+}
 
 function openPalette() {
-  $('#palette').hidden = false;
+  const p = $('#palette');
+  clearTimeout(palTimer); p.classList.remove('closing'); // reopened mid-fade: keep it up
+  p.hidden = false;
   const input = $('#palette-input');
   input.value = '';
   renderPalette('');
   input.focus();
 }
-function closePalette() { $('#palette').hidden = true; $('#open-search').focus(); }
+// Quick fade out; with Reduce motion it just disappears. Picks skip the refocus (the target view takes focus).
+function closePalette(refocus = true) {
+  const p = $('#palette');
+  if (p.hidden || p.classList.contains('closing')) return;
+  if (refocus) $('#open-search').focus();
+  if (reduced()) { p.hidden = true; return; }
+  p.classList.add('closing');
+  palTimer = setTimeout(() => { p.hidden = true; p.classList.remove('closing'); }, 150);
+}
 
 function renderPalette(q) {
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1142,51 +1295,71 @@ function renderPalette(q) {
     }
     return s;
   };
-  const views = [{ type: 'view', id: 'boost', name: 'FPS Boost', icon: 'gauge', keys: 'fps boost level levels performance game gaming extreme' }];
-  let items = [];
+  // Pages/actions/themes: every term must be in the name or its extra words; name hits rank higher.
+  const match = (e) => {
+    const name = e.name.toLowerCase(), hay = `${name} ${e.keys}`;
+    let s = 0;
+    for (const w of terms) {
+      if (!hay.includes(w)) return 0;
+      s += name.startsWith(w) ? 3 : name.includes(w) ? 2 : 1;
+    }
+    return s;
+  };
+  const pick = (list, fn, max) => list.map((e) => ({ e, s: fn(e) })).filter((x) => x.s).sort((a, b) => b.s - a.s).slice(0, max).map((x) => x.e);
+  const { pages, acts, themes, cats } = palEntries();
+  const groups = [];
   if (!terms.length) {
-    items = [...views, ...S.catalog.categories.map((c) => ({ type: 'cat', c }))];
+    // Recent first; the same entries are left out of the groups below so nothing shows twice.
+    const all = new Map([...pages, ...acts, ...themes, ...cats].map((e) => [e.key, e]));
+    const recent = readRecent().map((k) => all.get(k) ?? (k.startsWith('tweak:') && S.tweaks.has(k.slice(6)) ? tweakEntry(S.tweaks.get(k.slice(6))) : null)).filter(Boolean);
+    const seen = new Set(recent.map((e) => e.key)), fresh = (l) => l.filter((e) => !seen.has(e.key));
+    groups.push(['Recent', recent], ['Pages', fresh(pages)], ['Actions', fresh(acts)], ['Categories', fresh(cats)]);
   } else {
-    for (const v of views) if (terms.every((w) => v.keys.includes(w) || v.name.toLowerCase().includes(w))) items.push({ ...v, s: 12 });
-    for (const c of S.catalog.categories) {
-      if (terms.every((w) => c.name.toLowerCase().includes(w))) items.push({ type: 'cat', c, s: 10 });
-    }
-    for (const t of S.tweaks.values()) {
-      const s = score(t);
-      if (s) items.push({ type: 'tweak', t, s });
-    }
-    items.sort((a, b) => b.s - a.s);
+    const tweaks = [];
+    for (const t of S.tweaks.values()) { const s = score(t); if (s) tweaks.push({ t, s }); }
+    tweaks.sort((a, b) => b.s - a.s);
+    groups.push(['Pages', pick(pages, match, 4)], ['Actions', pick([...acts, ...themes], match, 10)],
+      ['Categories', pick(cats, (c) => terms.every((w) => c.name.toLowerCase().includes(w)) ? 1 : 0, 8)],
+      ['Tweaks', tweaks.slice(0, 40).map((x) => tweakEntry(x.t))]);
   }
-  palItems = items.slice(0, 50);
+  const shown = groups.filter(([, l]) => l.length);
+  palItems = shown.flatMap(([, l]) => l);
   palSel = 0;
-  const ul = $('#palette-results');
-  if (!palItems.length) { ul.innerHTML = `<li class="palette-empty" aria-disabled="true">No tweaks match “${esc(q)}”.</li>`; return; }
-  ul.innerHTML = palItems.map((it, i) => {
-    if (it.type === 'view') return `<li role="option" data-i="${i}" aria-selected="${i === 0}">${icon(it.icon)}<div class="pr-main"><div class="pr-name">${esc(it.name)}</div><div class="pr-cat">Essential · Performance</div></div>${icon('chevron-right', 'i-sm')}</li>`;
-    if (it.type === 'cat') return `<li role="option" data-i="${i}" aria-selected="${i === 0}">${icon(it.c.icon)}<div class="pr-main"><div class="pr-name">${esc(it.c.name)}</div><div class="pr-cat">Category</div></div>${icon('chevron-right', 'i-sm')}</li>`;
-    const st = S.status[it.t.id];
-    const stl = st === 'applied' ? '<span class="badge safe">On</span>' : it.t.kind === 'action' ? '<span class="badge">Action</span>' : '';
-    return `<li role="option" data-i="${i}" aria-selected="${i === 0}">${icon(S.cats.get(it.t.cat).icon)}<div class="pr-main"><div class="pr-name">${esc(it.t.name)}</div><div class="pr-cat">${esc(S.cats.get(it.t.cat).name)}</div></div>${stl}</li>`;
-  }).join('');
+  const ul = $('#palette-results'), input = $('#palette-input');
+  if (!palItems.length) {
+    input.removeAttribute('aria-activedescendant');
+    ul.innerHTML = `<li class="palette-empty" role="presentation">Nothing matches “${esc(q)}”.</li>`;
+    return;
+  }
+  let i = 0;
+  const opt = (e) => {
+    const n = i++;
+    const st = e.t ? S.status[e.t.id] : null;
+    const tail = !e.t ? icon('chevron-right', 'i-sm') : st === 'applied' ? '<span class="badge safe">On</span>' : e.t.kind === 'action' ? '<span class="badge">Action</span>' : '';
+    return `<div role="option" id="pal-o${n}" data-i="${n}" aria-selected="${n === 0}">${icon(e.icon)}<div class="pr-main"><div class="pr-name">${palHl(e.name, terms)}</div><div class="pr-cat">${esc(e.sub)}</div></div>${tail}</div>`;
+  };
+  // Headers label a role="group"; they are not options, so arrow keys never land on them.
+  ul.innerHTML = shown.map(([label, l], g) => `<li class="pal-group" role="group" aria-labelledby="pal-g${g}"><div class="pal-head" id="pal-g${g}">${label}</div>${l.map(opt).join('')}</li>`).join('');
+  input.setAttribute('aria-activedescendant', 'pal-o0');
+  ul.scrollTop = 0;
 }
 
-function palMove(d) {
+function palMove(d, scroll = true) {
   if (!palItems.length) return;
-  palSel = (palSel + d + palItems.length) % palItems.length;
-  document.querySelectorAll('#palette-results li').forEach((li) => li.setAttribute('aria-selected', String(Number(li.dataset.i) === palSel)));
-  document.querySelector(`#palette-results li[data-i="${palSel}"]`)?.scrollIntoView({ block: 'nearest' });
+  palSel = d === null ? palSel : (palSel + d + palItems.length) % palItems.length;
+  document.querySelectorAll('#palette-results [role="option"]').forEach((o) => o.setAttribute('aria-selected', String(Number(o.dataset.i) === palSel)));
+  $('#palette-input').setAttribute('aria-activedescendant', `pal-o${palSel}`);
+  if (scroll) document.getElementById(`pal-o${palSel}`)?.scrollIntoView({ block: 'nearest' });
 }
 
 function palPick(i) {
   const it = palItems[i];
-  if (!it) return;
-  $('#palette').hidden = true;
-  if (it.type === 'view') setView(it.id);
-  else if (it.type === 'cat') setView(it.c.id);
-  else {
-    S.filter = 'all';
-    setView(it.t.cat, { focusRow: it.t.id });
-  }
+  if (!it || $('#palette').classList.contains('closing')) return;
+  pushRecent(it.key);
+  // Navigation moves focus itself. Actions and themes hand focus back to the search button,
+  // which is also where a confirm dialog returns it.
+  closePalette(/^(act|theme):/.test(it.key));
+  it.run();
 }
 
 // ---------------------------------------------------------------- events
@@ -1243,17 +1416,8 @@ document.addEventListener('click', async (e) => {
       el.disabled = false;
       return;
     }
-    case 'revert-all': {
-      const ids = (await invoke('applied_by_app')).filter((x) => S.tweaks.has(x));
-      if (!ids.length) { toast('ok', 'Nothing to revert', 'Lagless has not changed anything that is still active.'); return; }
-      return revertIds(ids, 'every Lagless change');
-    }
-    case 'bios-reboot': {
-      const r = await dialog({ title: 'Restart into BIOS setup?', html: '<p>Save your work first. Windows restarts in 5 seconds and opens your UEFI firmware settings.</p>', ok: 'Restart to BIOS', danger: true });
-      if (r !== 'ok') return;
-      try { await invoke('reboot', { firmware: true }); } catch (err) { toast('err', 'Could not restart into BIOS', String(err)); }
-      return;
-    }
+    case 'revert-all': return revertAll();
+    case 'bios-reboot': return biosReboot();
     case 'reboot-now': {
       const r = await dialog({ title: 'Restart now?', html: '<p>Save your work first. Windows restarts in 5 seconds.</p>', ok: 'Restart', danger: true });
       if (r !== 'ok') return;
@@ -1278,8 +1442,13 @@ document.addEventListener('click', async (e) => {
 $('#open-search').addEventListener('click', openPalette);
 $('#palette').addEventListener('click', (e) => {
   if (e.target.closest('[data-close]')) return closePalette();
-  const li = e.target.closest('li[data-i]');
-  if (li) palPick(Number(li.dataset.i));
+  const o = e.target.closest('[role="option"][data-i]');
+  if (o) palPick(Number(o.dataset.i));
+});
+// Hover follows the pointer like the arrow keys, without scrolling the list under it.
+$('#palette-results').addEventListener('mousemove', (e) => {
+  const o = e.target.closest('[role="option"][data-i]');
+  if (o && Number(o.dataset.i) !== palSel) { palSel = Number(o.dataset.i); palMove(null, false); }
 });
 $('#palette-input').addEventListener('input', (e) => renderPalette(e.target.value));
 $('#palette-input').addEventListener('keydown', (e) => {

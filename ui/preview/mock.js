@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function invoke(cmd, args = {}) {
   switch (cmd) {
-    case 'boot': return { admin: new URLSearchParams(location.search).has('admin'), version: '2.0.0', catalog };
+    case 'boot': return { admin: new URLSearchParams(location.search).has('admin'), version: '2.0.1', catalog };
     case 'get_status': {
       await sleep(args.scripts ? 900 : 60);
       const out = {};

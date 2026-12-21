@@ -120,3 +120,106 @@ export function ramRender(count, type) {
   const sticks = Array.from({ length: n }, (_, i) => `<div class="hw-stick" style="--i:${i - (n - 1) / 2}">${layers(2)}${ramFace(type)}</div>`).join('');
   return `<div class="hw3d hw-ram" data-n="${n}"><div class="hw-obj">${sticks}</div></div>`;
 }
+
+// ---------------------------------------------------------------- pointer tilt
+// The render turns to face the cursor on top of its resting pose (--hw-pose in styles.css),
+// with a soft shine that follows it. Listeners sit on document so they survive Overview
+// re-renders; one rAF loop springs every moving card and stops once all are back at rest.
+const TILT = 11, LIFT = 8;                      // max degrees, hover lift in px
+const K = 170, C = 17;                          // spring stiffness / damping: a small overshoot on release
+const calm = () => document.documentElement.classList.contains('calm');
+const noHover = matchMedia('(hover: none)');
+const tilts = new Map();                        // card -> { obj, shine, w, h, rect, x, y, o, v*, t* }
+let hot = null, lastEv = null, raf = 0, lastT = 0;
+
+function tiltOf(card) {
+  let s = tilts.get(card);
+  if (s) return s;
+  const obj = card.querySelector('.hw-obj');
+  if (!obj) return null;                        // skeleton card while specs load
+  let shine = card.querySelector(':scope > .hw-shine');
+  if (!shine) {
+    shine = document.createElement('span');
+    shine.className = 'hw-shine';
+    shine.setAttribute('aria-hidden', 'true');
+    card.append(shine);
+  }
+  s = { obj, shine, w: 0, h: 0, rect: null, x: 0, y: 0, o: 0, vx: 0, vy: 0, vo: 0, tx: 0, ty: 0, to: 0 };
+  tilts.set(card, s);
+  return s;
+}
+
+function clearTilt(s) {
+  s.obj.style.removeProperty('--tilt-x');
+  s.obj.style.removeProperty('--tilt-y');
+  s.obj.style.removeProperty('--tilt-z');
+  s.shine.style.opacity = '';
+}
+
+function restAll() {
+  for (const s of tilts.values()) clearTilt(s);
+  tilts.clear();
+  hot = null;
+  if (raf) { cancelAnimationFrame(raf); raf = 0; }
+}
+
+function release(card) {
+  const s = card && tilts.get(card);
+  if (s) { s.tx = 0; s.ty = 0; s.to = 0; }
+}
+
+const kick = () => { if (!raf) { lastT = 0; raf = requestAnimationFrame(tiltFrame); } };
+
+function tiltFrame(now) {
+  raf = 0;
+  if (calm() || noHover.matches) { restAll(); return; }
+  const dt = lastT ? Math.min(0.032, (now - lastT) / 1000) : 1 / 60;
+  lastT = now;
+  // Reads first (only when the card was just entered or the page scrolled), writes after.
+  if (hot && !hot.isConnected) hot = null;
+  if (hot && lastEv) {
+    const s = tiltOf(hot);
+    if (s) {
+      if (!s.rect) { s.rect = hot.getBoundingClientRect(); s.w = s.rect.width; s.h = s.rect.height; }
+      const r = s.rect, cl = (v) => Math.max(-1, Math.min(1, v));
+      s.tx = cl(((lastEv.clientX - r.left) / r.width) * 2 - 1);
+      s.ty = cl(((lastEv.clientY - r.top) / r.height) * 2 - 1);
+      s.to = 1;
+    } else hot = null;
+  }
+  let moving = false;
+  for (const [card, s] of tilts) {
+    if (!card.isConnected) { tilts.delete(card); continue; }
+    s.vx += (K * (s.tx - s.x) - C * s.vx) * dt; s.x += s.vx * dt;
+    s.vy += (K * (s.ty - s.y) - C * s.vy) * dt; s.y += s.vy * dt;
+    s.vo += (K * (s.to - s.o) - C * s.vo) * dt; s.o += s.vo * dt;
+    const still = Math.abs(s.tx - s.x) + Math.abs(s.ty - s.y) + Math.abs(s.to - s.o) < 0.002
+      && Math.abs(s.vx) + Math.abs(s.vy) + Math.abs(s.vo) < 0.01;
+    if (still && card !== hot && s.to === 0) { clearTilt(s); tilts.delete(card); continue; }
+    if (still) { s.x = s.tx; s.y = s.ty; s.o = s.to; s.vx = s.vy = s.vo = 0; } else moving = true;
+    // Faces the pointer: right of centre turns the face right, below centre tips it down.
+    s.obj.style.setProperty('--tilt-x', `${(s.x * TILT).toFixed(2)}deg`);
+    s.obj.style.setProperty('--tilt-y', `${(-s.y * TILT).toFixed(2)}deg`);
+    s.obj.style.setProperty('--tilt-z', `${(Math.max(0, s.o) * LIFT).toFixed(2)}px`);
+    s.shine.style.setProperty('--sx', `${(((s.x + 1) / 2) * s.w).toFixed(1)}px`);
+    s.shine.style.setProperty('--sy', `${(((s.y + 1) / 2) * s.h).toFixed(1)}px`);
+    s.shine.style.opacity = Math.max(0, Math.min(1, s.o)).toFixed(3);
+  }
+  if (moving) raf = requestAnimationFrame(tiltFrame);
+}
+
+// Throttled to one update per frame: the event only records the latest position.
+document.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch' || noHover.matches || calm()) { if (tilts.size) restAll(); return; }
+  const card = e.target.closest?.('.hw-card');
+  if (card !== hot) { release(hot); hot = card && tiltOf(card) ? card : null; }
+  lastEv = e;
+  if (hot || tilts.size) kick();
+}, { passive: true });
+// Pointer left the window: spring back.
+document.addEventListener('pointerout', (e) => { if (!e.relatedTarget && hot) { release(hot); hot = null; kick(); } }, { passive: true });
+// Cached card rects go stale on scroll/resize; re-measure on the next move.
+const staleRects = () => { for (const s of tilts.values()) s.rect = null; };
+addEventListener('scroll', staleRects, { capture: true, passive: true });
+addEventListener('resize', staleRects, { passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden) restAll(); });
